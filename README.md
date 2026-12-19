@@ -8,22 +8,32 @@ Native Swift 6 + SwiftUI menu-bar agent. macOS 14+. Any Apple Silicon Mac
 
 ## Status
 
-**M2 — menu bar + popover.** The menu bar readout (`● CPU 38% · 61°`, neutral
+**M3 — Docker attribution.** The menu bar readout (`● CPU 38% · 61°`, neutral
 dot when healthy, orange/red when elevated/high) and the 360 pt popover
-(verdict line, four tiles with 5-minute sparklines, Top Consumers, battery
-strip) are live, plus right-click menu (Pause sampling, Pause alerts 1 hour,
-Settings, Quit) and Settings (menu bar display, live self-overhead, Copy
-diagnostics). Docker container attribution lands in M3, alerts in M4, main
-window in M5.
+(verdict line, four tiles with 5-minute sparklines, Top Consumers with the
+Docker VM as one row and containers nested inline, battery strip) are live,
+plus right-click menu (Pause sampling, Pause alerts 1 hour, Settings, Quit)
+and Settings (menu bar display, live self-overhead, Copy diagnostics).
 
-Core sampling (from M1): topology, CPU per core/tier, memory pressure/swap,
-thermal state + SMC/HID die temperatures, disk, battery/charging watts, top
-processes, in-memory history and self-overhead — all in-process, no
-subprocesses.
+Docker integration talks the Engine HTTP API directly over the local Unix
+socket (`~/.docker/run/docker.sock`, OrbStack/Colima/`/var/run` fallbacks).
+Engine processes (VM + helpers) fold into one "Docker Desktop VM" row;
+container children (compose service names) come from `/containers/json` +
+per-container `stats?stream=true` streams that exist only while the popover is
+open. Alerts land in M4, main window in M5.
+
+Core sampling: topology, CPU per core/tier, memory pressure/swap, thermal
+state + SMC/HID die temperatures, disk (with Docker image allocated size),
+battery/charging watts, top processes, in-memory history and self-overhead —
+all in-process, no subprocesses.
 
 Measured on M5 Air: core sampling 0.42% of one core at 1 Hz / 0.08% at 5 s
 cadence, 11 MB footprint (probe); app 22 MB footprint idle with the popover
 closed.
+
+```bash
+scripts/probe.sh --docker     # includes live Docker containers + stats (needs Docker running)
+```
 
 ## Build & run
 

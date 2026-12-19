@@ -8,12 +8,21 @@ public struct ProcessSample: Sendable, Codable, Equatable {
     /// can exceed 100% for multi-threaded processes.
     public let cpuPercent: Double
     public let residentBytes: UInt64
+    /// Executable path when readable via libproc (used to attribute engine VMs).
+    public let executablePath: String?
 
-    public init(pid: Int32, name: String, cpuPercent: Double, residentBytes: UInt64) {
+    public init(
+        pid: Int32,
+        name: String,
+        cpuPercent: Double,
+        residentBytes: UInt64,
+        executablePath: String? = nil
+    ) {
         self.pid = pid
         self.name = name
         self.cpuPercent = cpuPercent
         self.residentBytes = residentBytes
+        self.executablePath = executablePath
     }
 }
 
@@ -24,6 +33,7 @@ public final class ProcessSampler {
         let cpuTimeNs: UInt64
         let startAbstime: UInt64
         let name: String
+        let executablePath: String?
     }
 
     private var previous: [Int32: Previous] = [:]
@@ -59,24 +69,33 @@ public final class ProcessSampler {
             let resident = usage.ri_resident_size
 
             let name: String
+            let executablePath: String?
             var cpuPercent = 0.0
             if let old = previous[pid], old.startAbstime == start {
                 name = old.name
+                executablePath = old.executablePath
                 if elapsedNs > 0, cpuTimeNs >= old.cpuTimeNs {
                     cpuPercent = Double(cpuTimeNs - old.cpuTimeNs) / Double(elapsedNs) * 100.0
                 }
             } else {
                 name = Self.processName(pid: pid) ?? "pid \(pid)"
+                executablePath = Self.executablePath(pid: pid)
             }
 
-            next[pid] = Previous(cpuTimeNs: cpuTimeNs, startAbstime: start, name: name)
+            next[pid] = Previous(
+                cpuTimeNs: cpuTimeNs,
+                startAbstime: start,
+                name: name,
+                executablePath: executablePath
+            )
             if elapsedNs > 0 {
                 results.append(
                     ProcessSample(
                         pid: pid,
                         name: name,
                         cpuPercent: max(cpuPercent, 0),
-                        residentBytes: resident
+                        residentBytes: resident,
+                        executablePath: executablePath
                     )
                 )
             }
@@ -104,6 +123,14 @@ public final class ProcessSampler {
     private static func processName(pid: Int32) -> String? {
         var buffer = [CChar](repeating: 0, count: 256)
         let length = proc_name(pid, &buffer, UInt32(buffer.count))
+        guard length > 0 else { return nil }
+        let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static func executablePath(pid: Int32) -> String? {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))
         guard length > 0 else { return nil }
         let bytes = buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }
         return String(decoding: bytes, as: UTF8.self)

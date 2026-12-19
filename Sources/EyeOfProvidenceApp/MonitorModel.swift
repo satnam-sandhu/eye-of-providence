@@ -56,6 +56,7 @@ final class MonitorModel: ObservableObject {
 
     private let defaults: UserDefaults
     private let engine: SamplerEngine
+    private let docker = DockerService()
     private let statusEngine = StatusEngine()
     private let verdictBuilder = VerdictBuilder()
     private let tracker = CulpritTracker()
@@ -66,6 +67,7 @@ final class MonitorModel: ObservableObject {
     private var sleeping = false
     private var lastSlowRefresh: TimeInterval = 0
     private var lastTopCulprit: RankedCulprit?
+    private var lastRanked: [RankedCulprit] = []
     private var sensorDiagnostics: SensorDiagnostics?
 
     init(defaults: UserDefaults = .standard) {
@@ -74,6 +76,9 @@ final class MonitorModel: ObservableObject {
         self.menuBarDisplay = MenuBarDisplay(rawValue: saved) ?? .cpuAndTemperature
         self.engine = SamplerEngine()
         self.lastSlowRefresh = ProcessInfo.processInfo.systemUptime
+        self.docker.onUpdate = { [weak self] in
+            self?.refreshDockerChildren()
+        }
         observeSleepWake()
         startInitialSample()
     }
@@ -102,12 +107,17 @@ final class MonitorModel: ObservableObject {
             // image size) refresh when the popover opens, not every tick.
             engine.refreshSlowFields()
             lastSlowRefresh = ProcessInfo.processInfo.systemUptime
+            // Container list + stats streams start only while the popover is open.
+            docker.start()
             if !paused, !sleeping {
                 sampleNow(includeProcesses: true)
                 rescheduleTimer()
             }
-        } else if !paused, !sleeping {
-            rescheduleTimer()
+        } else {
+            docker.stop()
+            if !paused, !sleeping {
+                rescheduleTimer()
+            }
         }
     }
 
@@ -194,7 +204,11 @@ final class MonitorModel: ObservableObject {
         let uptimeBefore = ProcessInfo.processInfo.systemUptime
         if uptimeBefore - lastSlowRefresh >= 60 {
             engine.refreshSlowFields()
+            docker.refreshIfUnavailable()
             lastSlowRefresh = uptimeBefore
+        }
+        if includeProcesses {
+            docker.tick()
         }
 
         let snap = engine.takeSnapshot(includeProcesses: includeProcesses)
@@ -213,9 +227,8 @@ final class MonitorModel: ObservableObject {
             let ownPID = getpid()
             let observed = snap.processes.filter { $0.pid != ownPID }
             let identities = resolver.identities(for: observed)
-            let ranked = tracker.update(at: now, processes: observed, identities: identities)
-            culprits = Array(ranked.prefix(4))
-            lastTopCulprit = ranked.first
+            lastRanked = tracker.update(at: now, processes: observed, identities: identities)
+            refreshDockerChildren()
         }
 
         let newVerdict = verdictBuilder.make(
@@ -246,6 +259,32 @@ final class MonitorModel: ObservableObject {
         sensorDiagnostics = engine.sensorDiagnostics(from: snap)
         snapshot = snap
         publishMenuBar()
+    }
+
+    /// Rebuilds the visible culprit rows, attaching container children to the
+    /// Docker VM group from the latest Docker stats. Called after each process
+    /// sample and whenever Docker delivers a container update.
+    private func refreshDockerChildren() {
+        guard !lastRanked.isEmpty else {
+            culprits = []
+            return
+        }
+        let children = docker.culpritChildren()
+        let enriched = lastRanked.map { item -> RankedCulprit in
+            guard item.id == DockerProcessMatcher.groupID else { return item }
+            return RankedCulprit(
+                id: item.id,
+                name: item.name,
+                bundlePath: item.bundlePath,
+                cpuPercent: item.cpuPercent,
+                memoryBytes: item.memoryBytes,
+                processCount: item.processCount,
+                children: children,
+                isDockerGroup: true
+            )
+        }
+        culprits = Array(enriched.prefix(4))
+        lastTopCulprit = enriched.first
     }
 
     // MARK: - Menu bar

@@ -10,7 +10,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
         eye-probe — Eye of Providence diagnostics
 
         USAGE
-          eye-probe [--json] [--watch <seconds>] [--interval <ms>] [--quiet] [--help]
+          eye-probe [--json] [--watch <seconds>] [--interval <ms>] [--quiet]
+                    [--docker] [--help]
 
         Takes one live sample after a 1 s baseline: CPU (per core/tier),
         memory, thermal + die temperatures (SMC → HID fallback), disk,
@@ -21,6 +22,9 @@ if arguments.contains("--help") || arguments.contains("-h") {
                            the < 0.5% / < 60 MB budget.
         --interval <ms>    Sampling interval for --watch (default 1000).
         --quiet            Do not print a line per watch tick.
+        --docker           Also probe the local Docker Engine socket, list
+                           running containers and stream one stats reading
+                           per container (~2.5 s).
 
         Prints chip topology, performance tiers and sensor-provider
         diagnostics for this Mac. Run it on any Apple Silicon machine to
@@ -104,18 +108,21 @@ if watchSeconds > 0 {
     snapshot = engine.takeSnapshotAfterBaseline(delaySeconds: 1.0)
 }
 
+let dockerProbe: DockerProbe? = arguments.contains("--docker") ? DockerProbe.collect() : nil
+
 let report = ProbeReport(
-    milestone: "M1",
+    milestone: "M3",
     topology: engine.topology,
     privateSensorCapabilities: PrivateSensors.capabilities,
     notes: [
         "All samplers run in-process via Mach, sysctl, libproc, IOKit and AppleSMC/IOHID; no subprocesses.",
         "Temperature provider chain: curated SMC die keys → IOHID temperature services → thermalState only.",
-        "Docker socket + per-container attribution land in M3.",
+        "Docker Engine API is queried directly over the user's Unix socket; per-container stats stream only while the popover is open.",
     ],
     sensors: engine.sensorDiagnostics(from: snapshot),
     sample: SampleReport(snapshot: snapshot),
-    watch: watchReport
+    watch: watchReport,
+    docker: dockerProbe
 )
 
 if jsonMode {

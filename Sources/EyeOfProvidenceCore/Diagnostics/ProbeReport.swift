@@ -12,6 +12,7 @@ public struct ProbeReport: Sendable, Codable {
     public let sensors: SensorDiagnostics?
     public let sample: SampleReport?
     public let watch: WatchReport?
+    public let docker: DockerProbe?
 
     public init(
         tool: String = "eye-probe",
@@ -21,7 +22,8 @@ public struct ProbeReport: Sendable, Codable {
         notes: [String],
         sensors: SensorDiagnostics? = nil,
         sample: SampleReport? = nil,
-        watch: WatchReport? = nil
+        watch: WatchReport? = nil,
+        docker: DockerProbe? = nil
     ) {
         self.tool = tool
         self.milestone = milestone
@@ -31,6 +33,7 @@ public struct ProbeReport: Sendable, Codable {
         self.sensors = sensors
         self.sample = sample
         self.watch = watch
+        self.docker = docker
     }
 
     public func jsonString() throws -> String {
@@ -248,6 +251,44 @@ public struct ProbeReport: Sendable, Codable {
                     rssStatus
                 )
             )
+        }
+
+        if let docker {
+            lines.append("")
+            lines.append("Docker")
+            if let socketPath = docker.socketPath {
+                lines.append("  socket           \(socketPath)")
+                lines.append("  engine           \(docker.engineLabel ?? "unknown")")
+            } else {
+                lines.append("  socket           none (no engine socket found)")
+            }
+            if let error = docker.error {
+                lines.append("  error            \(error)")
+            }
+            if !docker.containers.isEmpty {
+                lines.append("  containers       \(docker.containers.count) running")
+                for container in docker.containers {
+                    let project = container.composeProject.map { "[\($0)] " } ?? ""
+                    lines.append("    \(project)\(container.name)  (\(container.image))")
+                    if let stats = container.stats {
+                        lines.append(
+                            String(
+                                format: "      cpu %.1f%% · mem %.1f MB / %.1f GB · net rx %.2f MB tx %.2f MB · block r %.2f MB w %.2f MB · pids %d",
+                                stats.cpuPercent,
+                                Double(stats.memoryBytes) / 1_048_576.0,
+                                Double(stats.memoryLimitBytes) / 1_000_000_000.0,
+                                Double(stats.networkRxBytes) / 1_048_576.0,
+                                Double(stats.networkTxBytes) / 1_048_576.0,
+                                Double(stats.blockReadBytes) / 1_048_576.0,
+                                Double(stats.blockWriteBytes) / 1_048_576.0,
+                                stats.pids
+                            )
+                        )
+                    } else {
+                        lines.append("      (no stats sample yet)")
+                    }
+                }
+            }
         }
 
         if !notes.isEmpty {

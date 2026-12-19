@@ -2,9 +2,13 @@ import EyeOfProvidenceCore
 import SwiftUI
 
 /// Top consumers list. Shows up to four groups ranked by sustained (1-minute
-/// average) CPU, or one calm line when nothing is above 2%.
+/// average) CPU, or one calm line when nothing is above 2%. The Docker VM is
+/// one row with container children nested inline.
 struct CulpritListView: View {
     let culprits: [RankedCulprit]
+
+    /// nil = automatic (expanded when Docker is the top consumer).
+    @State private var dockerExpanded: Bool?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -31,10 +35,58 @@ struct CulpritListView: View {
                     .lineLimit(2)
                     .padding(.vertical, 4)
             } else {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     ForEach(culprits) { culprit in
-                        CulpritRow(culprit: culprit)
+                        if culprit.isDockerGroup {
+                            DockerGroupRows(
+                                culprit: culprit,
+                                expanded: isDockerExpanded(culprit),
+                                onToggle: { dockerExpanded = !isDockerExpanded(culprit) }
+                            )
+                        } else {
+                            CulpritRow(culprit: culprit)
+                        }
                     }
+                }
+            }
+        }
+    }
+
+    private func isDockerExpanded(_ culprit: RankedCulprit) -> Bool {
+        if let dockerExpanded { return dockerExpanded }
+        return culprit.id == culprits.first?.id
+    }
+}
+
+/// Docker VM row plus its container children (capped at three visible + "+N").
+private struct DockerGroupRows: View {
+    let culprit: RankedCulprit
+    let expanded: Bool
+    let onToggle: () -> Void
+
+    var body: some View {
+        let hasChildren = !culprit.children.isEmpty
+        VStack(alignment: .leading, spacing: 2) {
+            Button(action: onToggle) {
+                CulpritRow(culprit: culprit, expandable: hasChildren, expanded: expanded)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(!hasChildren)
+            .help(hasChildren ? (expanded ? "Hide containers" : "Show containers") : "No running containers")
+
+            if expanded, hasChildren {
+                let visible = Array(culprit.children.prefix(3))
+                ForEach(visible) { child in
+                    CulpritChildRow(child: child)
+                }
+                if culprit.children.count > visible.count {
+                    Text("+\(culprit.children.count - visible.count) more")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
+                        .padding(.leading, 42)
+                        .frame(height: 16, alignment: .leading)
+                        .accessibilityLabel("\(culprit.children.count - visible.count) more containers")
                 }
             }
         }
@@ -43,6 +95,8 @@ struct CulpritListView: View {
 
 struct CulpritRow: View {
     let culprit: RankedCulprit
+    var expandable: Bool = false
+    var expanded: Bool = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -70,11 +124,63 @@ struct CulpritRow: View {
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 56, alignment: .trailing)
+
+            ZStack {
+                if expandable {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(expanded ? 90 : 0))
+                }
+            }
+            .frame(width: 10, height: 14)
         }
         .frame(height: 22)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(culprit.name): \(Formatters.cpuPercent(culprit.cpuPercent)) CPU, \(Formatters.megabytes(culprit.memoryBytes)) memory"
+        )
+        .accessibilityValue(expandable ? (expanded ? "expanded" : "collapsed") : "")
+    }
+}
+
+struct CulpritChildRow: View {
+    let child: CulpritChild
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "shippingbox")
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(width: 14, height: 14)
+                .padding(.leading, 20)
+
+            Text(child.name)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            Spacer(minLength: 6)
+
+            Text(Formatters.cpuPercent(child.cpuPercent))
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 42, alignment: .trailing)
+
+            Text(Formatters.megabytes(child.memoryBytes))
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 56, alignment: .trailing)
+
+            Color.clear.frame(width: 10, height: 1)
+        }
+        .frame(height: 20)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(child.name): \(Formatters.cpuPercent(child.cpuPercent)) CPU, \(Formatters.megabytes(child.memoryBytes)) memory"
         )
     }
 }

@@ -2,15 +2,36 @@ import AppKit
 import EyeOfProvidenceCore
 import SwiftUI
 
-/// Maps processes to culprit groups using LaunchServices: processes belonging
-/// to an app bundle (including helper processes such as `*.helper` variants of
-/// a running app) fold into that app; everything else groups by cleaned name.
+/// Maps processes to culprit groups using LaunchServices and Docker engine
+/// detection: engine processes (VM + helpers) fold into one Docker group,
+/// other app-bundle processes (including `.helper` variants) fold into their
+/// app, and everything else groups by cleaned process name.
 @MainActor
 final class ProcessIdentityResolver {
     func identities(for processes: [ProcessSample]) -> [Int32: ProcessIdentity] {
-        // Only processes that could plausibly matter cost a LaunchServices lookup.
+        // 1. Detect container-engine processes across all samples (cheap string checks).
+        var engineMatch: DockerProcessMatcher.EngineMatch?
+        var dockerPIDs: [Int32: DockerProcessMatcher.EngineMatch] = [:]
+        for process in processes {
+            if let match = DockerProcessMatcher.directMatch(name: process.name, executablePath: process.executablePath) {
+                dockerPIDs[process.pid] = match
+                if engineMatch == nil { engineMatch = match }
+            }
+        }
+        if let engineMatch {
+            // Docker Desktop's VM is the generic Virtualization.framework service
+            // (a system path), so it is attributed to whichever engine is running.
+            for process in processes where dockerPIDs[process.pid] == nil {
+                if DockerProcessMatcher.isGenericVirtualizationVM(name: process.name, executablePath: process.executablePath) {
+                    dockerPIDs[process.pid] = engineMatch
+                }
+            }
+        }
+
+        // 2. Only processes that could plausibly matter cost a LaunchServices
+        //    lookup, but engine processes are always grouped.
         let interesting = processes.filter {
-            $0.cpuPercent >= 0.1 || $0.residentBytes >= 50 * 1_048_576
+            dockerPIDs[$0.pid] != nil || $0.cpuPercent >= 0.1 || $0.residentBytes >= 50 * 1_048_576
         }
         guard !interesting.isEmpty else { return [:] }
 
@@ -29,6 +50,15 @@ final class ProcessIdentityResolver {
 
         var result: [Int32: ProcessIdentity] = [:]
         for process in interesting {
+            if let match = dockerPIDs[process.pid] {
+                result[process.pid] = ProcessIdentity(
+                    groupID: DockerProcessMatcher.groupID,
+                    displayName: match.label,
+                    bundlePath: match.bundlePath
+                )
+                continue
+            }
+
             guard let app = NSRunningApplication(processIdentifier: process.pid),
                   let bundleID = app.bundleIdentifier
             else {

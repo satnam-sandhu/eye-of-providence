@@ -26,6 +26,9 @@ public struct RankedCulprit: Sendable, Equatable, Identifiable {
     public let cpuPercent: Double
     public let memoryBytes: UInt64
     public let processCount: Int
+    /// Nested rows (containers inside the Docker VM group). Empty otherwise.
+    public let children: [CulpritChild]
+    public let isDockerGroup: Bool
 
     public init(
         id: String,
@@ -33,7 +36,9 @@ public struct RankedCulprit: Sendable, Equatable, Identifiable {
         bundlePath: String? = nil,
         cpuPercent: Double,
         memoryBytes: UInt64,
-        processCount: Int
+        processCount: Int,
+        children: [CulpritChild] = [],
+        isDockerGroup: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -41,6 +46,22 @@ public struct RankedCulprit: Sendable, Equatable, Identifiable {
         self.cpuPercent = cpuPercent
         self.memoryBytes = memoryBytes
         self.processCount = processCount
+        self.children = children
+        self.isDockerGroup = isDockerGroup
+    }
+
+    /// Returns a copy with Docker children replaced.
+    public func withChildren(_ children: [CulpritChild]) -> RankedCulprit {
+        RankedCulprit(
+            id: id,
+            name: name,
+            bundlePath: bundlePath,
+            cpuPercent: cpuPercent,
+            memoryBytes: memoryBytes,
+            processCount: processCount,
+            children: children,
+            isDockerGroup: isDockerGroup
+        )
     }
 }
 
