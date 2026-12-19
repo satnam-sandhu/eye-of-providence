@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var settingsWindow: NSWindow?
+    private var dashboardWindow: NSWindow?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Accessory policy: no Dock icon, even when launched as a bare binary.
@@ -39,6 +40,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         model.onOpenPopover = { [weak self] in
             self?.openPopover()
+        }
+        model.onOpenDashboard = { [weak self] in
+            self?.openDashboard()
         }
 
         // Development hook: `EOP_AUTO_OPEN_POPOVER=1` opens the popover shortly
@@ -63,6 +67,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                     try? await Task.sleep(for: .milliseconds(400))
                 }
                 Self.renderPreview(model: self.model, prefix: prefix)
+                NSApp.terminate(nil)
+            }
+        }
+        // Development hook: `EOP_RENDER_DASHBOARD=/path/prefix` renders every
+        // dashboard section off-screen to `<prefix>-<section>.png`, then exits.
+        if let prefix = environment["EOP_RENDER_DASHBOARD"], !prefix.isEmpty {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.model.setPopoverVisible(true)
+                try? await Task.sleep(for: .seconds(4))
+                for section in DashboardSection.allCases {
+                    let content = DashboardDetail(
+                        model: self.model,
+                        section: section,
+                        range: .constant(.fiveMinutes),
+                        hoverDate: .constant(nil),
+                        scrollable: false
+                    )
+                    .frame(width: 980, height: section == .overview ? 640 : 900, alignment: .topLeading)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                    let renderer = ImageRenderer(content: content)
+                    renderer.scale = 1.5
+                    guard let image = renderer.nsImage,
+                          let tiff = image.tiffRepresentation,
+                          let bitmap = NSBitmapImageRep(data: tiff),
+                          let png = bitmap.representation(using: .png, properties: [:])
+                    else { continue }
+                    try? png.write(to: URL(fileURLWithPath: "\(prefix)-\(section.rawValue).png"))
+                }
                 NSApp.terminate(nil)
             }
         }
@@ -232,6 +265,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func toggleAlertsMute() {
         model.toggleAlertsMute()
+    }
+
+    // MARK: - Dashboard window
+
+    @objc private func openDashboard() {
+        popover.performClose(nil)
+        if dashboardWindow == nil {
+            let root = DashboardView(model: model)
+            let hosting = NSHostingController(rootView: root)
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "Eye of Providence"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 960, height: 660))
+            window.minSize = NSSize(width: 900, height: 600)
+            window.isReleasedWhenClosed = false
+            window.center()
+            window.setFrameAutosaveName("DashboardWindow")
+            dashboardWindow = window
+        }
+        NSApp.activate()
+        dashboardWindow?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - Settings window

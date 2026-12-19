@@ -14,6 +14,7 @@ public final class SamplerEngine {
     private let processSampler = ProcessSampler()
     private let temperatureChain: TemperatureProviderChain
     private let thermalSampler = ThermalSampler()
+    private let networkSampler = NetworkSampler()
     private let selfTracker = SelfUsageTracker()
     private let profilingEnabled = ProcessInfo.processInfo.environment["EOP_PROFILE"] != nil
 
@@ -61,6 +62,7 @@ public final class SamplerEngine {
         let thermal = thermalSampler.sample(temperature: temperature)
         let processes = includeProcesses ? processSampler.sample() : []
         lap("processes")
+        let network = networkSampler.sample()
         let selfUsage = selfTracker.sample()
         if profiling {
             let detail = laps.map { String(format: "%@=%.2fms", $0.0, $0.1) }.joined(separator: " ")
@@ -76,7 +78,8 @@ public final class SamplerEngine {
             disk: disk,
             battery: battery,
             processes: processes,
-            selfUsage: selfUsage
+            selfUsage: selfUsage,
+            network: network
         )
         history.record(snapshot, at: now)
         return snapshot

@@ -8,11 +8,32 @@ Native Swift 6 + SwiftUI menu-bar agent. macOS 14+. Any Apple Silicon Mac
 
 ## Status
 
-**M4 — alerts, events, settings.** The menu bar readout (`● CPU 38% · 61°`,
-neutral dot when healthy, orange/red when elevated/high) and the 360 pt
-popover (verdict line, fallback alert banner, four tiles with 5-minute
-sparklines, Top Consumers with the Docker VM as one row and containers nested
-inline, battery strip) are live.
+**M5 — main window (v1 feature-complete).** Everything from M0–M4 plus a
+sidebar dashboard window (`Open Dashboard` at the bottom of the popover) with
+six sections:
+
+- **Overview** — verdict banner, four tiles, recent events (24 h), top consumers.
+- **CPU** — total / heat-tier / load-average cards, 5 min–24 h charts with
+  hover crosshair, per-core bars grouped by cluster (reads tier names and core
+  counts from the kernel — e.g. "Super ×4" on M5), top consumers.
+- **Memory** — pressure / used / compressed / swap cards; charts for used,
+  swap, compressed and pressure state; top memory processes.
+- **Disk** — capacity bar, available / strict free / Docker image allocated
+  size cards, free-space and Docker-image charts.
+- **Network** — host throughput from 64-bit interface counters (`NET_RT_IFLIST2`),
+  download/upload charts, cumulative per-container network I/O.
+- **Power & Thermal** — thermal state, hottest CPU die (SMC → HID), battery,
+  charging watts, Low Power Mode, die-temperature / thermal-state /
+  charging-power charts, and a "heat contributors" list.
+
+Range picker: `5m · 1h · 6h · 24h` (raw 1 s samples → 10 s rollups → 1 min
+rollups, all in memory). Window closes without stopping the menu bar agent.
+
+The menu bar readout (`● CPU 38% · 61°`, neutral dot when healthy, orange/red
+when elevated/high) and the 360 pt popover (verdict line, fallback alert
+banner, four tiles with 5-minute sparklines, Top Consumers with the Docker VM
+as one row and containers nested inline, footer with battery strip and
+Open Dashboard) are live.
 
 - **Alerts** fire only for sustained states: CPU culprit (≥ 85% of heat-tier
   cores for 5 min), thermal high (`serious`/`critical` or die ≥ 95 °C for
@@ -32,7 +53,9 @@ inline, battery strip) are live.
   + per-container `stats?stream=true` streams that exist only while the popover
   is open.
 
-Main window (six sections) is M5.
+Not yet built (deliberately deferred): disk read/write throughput sampling,
+per-rail CPU/GPU power (macOS 27 blocks the public counters), GPU view,
+notification history on disk, persistence across launches.
 
 Core sampling: topology, CPU per core/tier, memory pressure/swap, thermal
 state + SMC/HID die temperatures, disk (with Docker image allocated size),
@@ -53,6 +76,8 @@ Development hooks (environment variables when launching the app binary):
 - `EOP_RENDER_POPOVER=/path/prefix` — sample for a few seconds, render the
   popover off-screen to `<prefix>-light.png` / `<prefix>-dark.png`, exit.
   Add `EOP_RENDER_ALERT=1` to include the fallback alert banner.
+- `EOP_RENDER_DASHBOARD=/path/prefix` — render every dashboard section
+  off-screen to `<prefix>-<section>.png`, exit.
 - `EOP_ALERT_FAST=1` — shorten alert dwells/cooldowns for smoke tests.
 - `EOP_DEBUG_LOG=1` — log alert delivery decisions to stderr (`EOP_ALERT …`).
 

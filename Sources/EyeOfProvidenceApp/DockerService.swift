@@ -2,6 +2,13 @@ import Combine
 import EyeOfProvidenceCore
 import Foundation
 
+struct ContainerNetworkRow: Identifiable, Equatable {
+    let id: String
+    let name: String
+    let rxBytes: UInt64
+    let txBytes: UInt64
+}
+
 /// Owns the Docker Engine API connection: socket discovery, container list
 /// refreshes, and per-container stats streams. Streams are open only while the
 /// popover is visible; cached values stay for instant paint next time.

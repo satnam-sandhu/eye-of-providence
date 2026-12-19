@@ -26,6 +26,8 @@ public struct MetricsSnapshot: Sendable, Codable {
     /// Every readable process; empty when process sampling was skipped.
     public let processes: [ProcessSample]
     public let selfUsage: SelfUsage?
+    /// Host network throughput (nil on the very first sample).
+    public let network: NetworkSample?
 
     public init(
         timestamp: Date,
@@ -36,7 +38,8 @@ public struct MetricsSnapshot: Sendable, Codable {
         disk: DiskSample,
         battery: BatterySample,
         processes: [ProcessSample],
-        selfUsage: SelfUsage?
+        selfUsage: SelfUsage?,
+        network: NetworkSample? = nil
     ) {
         self.timestamp = timestamp
         self.uptime = uptime
@@ -47,6 +50,7 @@ public struct MetricsSnapshot: Sendable, Codable {
         self.battery = battery
         self.processes = processes
         self.selfUsage = selfUsage
+        self.network = network
     }
 
     public func topByCPU(_ limit: Int) -> [ProcessSample] {

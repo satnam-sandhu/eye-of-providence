@@ -172,7 +172,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Eye of Providence")
                         .font(.headline)
-                    Text("Version \(Self.version) · milestone M4")
+                    Text("Version \(Self.version) · milestone M5")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

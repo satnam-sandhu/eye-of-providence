@@ -1,0 +1,824 @@
+import AppKit
+import EyeOfProvidenceCore
+import SwiftUI
+
+enum DashboardSection: String, CaseIterable, Identifiable {
+    case overview
+    case cpu
+    case memory
+    case disk
+    case network
+    case powerThermal
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .overview: return "Overview"
+        case .cpu: return "CPU"
+        case .memory: return "Memory"
+        case .disk: return "Disk"
+        case .network: return "Network"
+        case .powerThermal: return "Power & Thermal"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .overview: return "gauge.with.dots.needle.33percent"
+        case .cpu: return "cpu"
+        case .memory: return "memorychip"
+        case .disk: return "internaldrive"
+        case .network: return "network"
+        case .powerThermal: return "thermometer.medium"
+        }
+    }
+}
+
+struct DashboardView: View {
+    @ObservedObject var model: MonitorModel
+    @State private var section: DashboardSection?
+    @State private var range: ChartRange = .fiveMinutes
+    @State private var hoverDate: Date?
+
+    init(model: MonitorModel, initialSection: DashboardSection = .overview) {
+        _model = ObservedObject(wrappedValue: model)
+        _section = State(initialValue: initialSection)
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $section) {
+                ForEach(DashboardSection.allCases) { item in
+                    Label(item.title, systemImage: item.icon)
+                        .tag(item)
+                }
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 170, ideal: 184, max: 230)
+        } detail: {
+            DashboardDetail(model: model, section: section ?? .overview, range: $range, hoverDate: $hoverDate)
+                .frame(minWidth: 720, minHeight: 520)
+        }
+        .frame(minWidth: 900, minHeight: 620)
+        .onChange(of: range) { _, _ in
+            hoverDate = nil
+        }
+    }
+}
+
+/// Section header + scrollable detail. Kept separate from `NavigationSplitView`
+/// so it can also be rendered off-screen for UI verification.
+struct DashboardDetail: View {
+    @ObservedObject var model: MonitorModel
+    let section: DashboardSection
+    @Binding var range: ChartRange
+    @Binding var hoverDate: Date?
+    var scrollable: Bool = true
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            if scrollable {
+                ScrollView {
+                    sectionContent
+                        .padding(20)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                sectionContent
+                    .padding(20)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(alignment: .center, spacing: 12) {
+            Text(section.title)
+                .font(.system(size: 20, weight: .semibold))
+            if model.effectivelyPaused {
+                Text("Paused")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            Picker("Range", selection: $range) {
+                ForEach(ChartRange.allCases) { item in
+                    Text(item.title).tag(item)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 230)
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+
+    @ViewBuilder
+    private var sectionContent: some View {
+        switch section {
+        case .overview:
+            OverviewSection(model: model)
+        case .cpu:
+            CPUSection(model: model, range: range, hoverDate: $hoverDate)
+        case .memory:
+            MemorySection(model: model, range: range, hoverDate: $hoverDate)
+        case .disk:
+            DiskSection(model: model, range: range, hoverDate: $hoverDate)
+        case .network:
+            NetworkSection(model: model, range: range, hoverDate: $hoverDate)
+        case .powerThermal:
+            PowerThermalSection(model: model, range: range, hoverDate: $hoverDate)
+        }
+    }
+}
+
+// MARK: - Overview
+
+private struct OverviewSection: View {
+    @ObservedObject var model: MonitorModel
+
+    private let tileColumns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 4)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            verdictCard
+            if let snapshot = model.snapshot {
+                LazyVGrid(columns: tileColumns, spacing: 12) {
+                    overviewTiles(snapshot)
+                }
+            }
+            HStack(alignment: .top, spacing: 16) {
+                Card(title: "Recent events · 24 h") {
+                    EventsListView(model: model)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                Card {
+                    CulpritListView(culprits: model.culprits)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+        }
+    }
+
+    private var verdictCard: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(Theme.statusColor(model.verdict.level))
+                .frame(width: 10, height: 10)
+            Text(model.verdict.text)
+                .font(.system(size: 16, weight: .semibold))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.statusColor(model.verdict.level).opacity(model.verdict.level == .normal ? 0.06 : 0.13))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Theme.tileStroke, lineWidth: 0.5)
+        )
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func overviewTiles(_ snapshot: MetricsSnapshot) -> some View {
+        let cpu = snapshot.cpu
+        TileCard(
+            title: "CPU",
+            value: cpu.map { String(format: "%.0f%%", $0.totalPercent) } ?? "—",
+            detail: "heat tier \(cpu?.tiers.first.map { "\($0.name) \(String(format: "%.0f%%", $0.usagePercent))" } ?? "—")",
+            level: model.statuses.cpu.level,
+            statusWord: model.statuses.cpu.word,
+            sparkline: model.sparklines.cpu,
+            accessibilitySummary: "CPU \(cpu.map { String(format: "%.0f%%", $0.totalPercent) } ?? "unavailable")"
+        )
+
+        let memory = snapshot.memory
+        let memoryDetail = String(
+            format: "%.1f of %.0f GB",
+            Formatters.memoryGBValue(memory.usedBytes),
+            Formatters.memoryGBValue(memory.totalBytes)
+        ) + (memory.swapUsedBytes > 0 ? " · swap \(Formatters.memoryGB(memory.swapUsedBytes))" : "")
+        TileCard(
+            title: "MEMORY",
+            value: memory.pressure.displayName,
+            detail: memoryDetail,
+            level: model.statuses.memory.level,
+            statusWord: memory.pressure.displayName,
+            sparkline: model.sparklines.memoryUsedGiB,
+            accessibilitySummary: "\(memory.pressure.displayName), \(memoryDetail)"
+        )
+
+        let thermal = snapshot.thermal
+        let temp = thermal.temperature?.hottestDieC
+        let thermalValue = temp.map { Formatters.temperature($0) } ?? thermal.state.displayName
+        TileCard(
+            title: "THERMAL",
+            value: thermalValue,
+            detail: "\(thermal.state.displayName)\(cpu?.tiers.first.map { " · \($0.name) \(String(format: "%.0f%%", $0.usagePercent))" } ?? "")",
+            level: model.statuses.thermal.level,
+            statusWord: thermal.state.displayName,
+            sparkline: model.sparklines.thermalC,
+            accessibilitySummary: "\(thermalValue), state \(thermal.state.displayName)"
+        )
+
+        let disk = snapshot.disk
+        let diskDetail = "of \(Formatters.diskGB(disk.totalBytes))"
+            + (disk.dockerImageBytes.map { " · Docker \(Formatters.diskGB($0))" } ?? "")
+        TileCard(
+            title: "DISK",
+            value: "\(Formatters.diskGB(disk.availableBytes)) free",
+            detail: diskDetail,
+            level: model.statuses.disk.level,
+            statusWord: model.statuses.disk.word,
+            sparkline: model.sparklines.diskFreeGB,
+            accessibilitySummary: "\(Formatters.diskGB(disk.availableBytes)) free, \(diskDetail)"
+        )
+    }
+}
+
+private struct EventsListView: View {
+    @ObservedObject var model: MonitorModel
+
+    var body: some View {
+        if model.events.isEmpty {
+            Text("No alerts in the last 24 hours. Alerts fire only for sustained conditions.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            VStack(alignment: .leading, spacing: 9) {
+                ForEach(model.events) { event in
+                    HStack(alignment: .top, spacing: 8) {
+                        Circle()
+                            .fill(Theme.statusColor(event.level))
+                            .frame(width: 6, height: 6)
+                            .padding(.top, 5)
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(model.clockString(forUptime: event.firedAt))
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Text(event.title)
+                                    .font(.system(size: 12, weight: .medium))
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                Text(event.clearedAt.map { "cleared \(model.clockString(forUptime: $0))" } ?? "ongoing")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .lineLimit(1)
+                            }
+                            Text(event.body)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - CPU
+
+private struct CPUSection: View {
+    @ObservedObject var model: MonitorModel
+    let range: ChartRange
+    @Binding var hoverDate: Date?
+
+    var body: some View {
+        let snapshot = model.snapshot
+        let cpu = snapshot?.cpu
+        VStack(alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: threeColumns, spacing: 12) {
+                StatCard(
+                    title: "Total CPU",
+                    value: cpu.map { String(format: "%.0f%%", $0.totalPercent) } ?? "—",
+                    detail: "normalized across all cores (Activity Monitor style)",
+                    level: model.statuses.cpu.level
+                )
+                StatCard(
+                    title: "Heat tier",
+                    value: cpu?.tiers.first.map { String(format: "%.0f%%", $0.usagePercent) } ?? "—",
+                    detail: cpu?.tiers.first.map { "\($0.name) ×\($0.logicalCores) · sustained saturation heats the Mac" } ?? "",
+                    level: model.statuses.cpu.level
+                )
+                StatCard(
+                    title: "Load average",
+                    value: cpu.map { String(format: "%.2f", $0.loadAverage.one) } ?? "—",
+                    detail: cpu.map { String(format: "5m %.2f · 15m %.2f", $0.loadAverage.five, $0.loadAverage.fifteen) } ?? ""
+                )
+            }
+
+            LazyVGrid(columns: twoColumns, spacing: 14) {
+                Card {
+                    HistoryChart(
+                        title: "Total CPU",
+                        unit: "%",
+                        points: makeSeriesPoints(model: model, metric: .cpuTotal, range: range),
+                        color: Color(nsColor: .systemBlue),
+                        selectedDate: $hoverDate
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Heat tier load",
+                        unit: "%",
+                        points: makeSeriesPoints(model: model, metric: .heatTierLoad, range: range),
+                        color: Color(nsColor: .systemOrange),
+                        selectedDate: $hoverDate
+                    )
+                }
+            }
+
+            Card(title: "Cores by cluster") {
+                if let cpu {
+                    CoreBarsView(topology: model.topology, perCore: cpu.perCorePercent)
+                } else {
+                    Text("Waiting for the first CPU sample…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Card {
+                CulpritListView(culprits: model.culprits)
+            }
+        }
+    }
+}
+
+// MARK: - Memory
+
+private struct MemorySection: View {
+    @ObservedObject var model: MonitorModel
+    let range: ChartRange
+    @Binding var hoverDate: Date?
+
+    var body: some View {
+        let memory = model.snapshot?.memory
+        VStack(alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: fourColumns, spacing: 12) {
+                StatCard(
+                    title: "Pressure",
+                    value: memory?.pressure.displayName ?? "—",
+                    detail: memory?.pressureRawValue.map { "kernel level \($0)" } ?? "",
+                    level: model.statuses.memory.level
+                )
+                StatCard(
+                    title: "Used",
+                    value: memory.map {
+                        String(format: "%.1f of %.0f GB", Formatters.memoryGBValue($0.usedBytes), Formatters.memoryGBValue($0.totalBytes))
+                    } ?? "—",
+                    detail: memory.map { "App \(Formatters.memoryGB($0.appBytes)) · Wired \(Formatters.memoryGB($0.wiredBytes))" } ?? ""
+                )
+                StatCard(
+                    title: "Compressed",
+                    value: memory.map { Formatters.memoryGB($0.compressedBytes) } ?? "—",
+                    detail: memory.map { "Cached \(Formatters.memoryGB($0.cachedBytes)) · Free \(Formatters.memoryGB($0.freeBytes))" } ?? ""
+                )
+                StatCard(
+                    title: "Swap",
+                    value: memory.map { Formatters.memoryGB($0.swapUsedBytes) } ?? "—",
+                    detail: memory.map { "of \(Formatters.memoryGB($0.swapTotalBytes)) swap file" } ?? ""
+                )
+            }
+
+            LazyVGrid(columns: twoColumns, spacing: 14) {
+                Card {
+                    HistoryChart(
+                        title: "Memory used",
+                        unit: "GB",
+                        points: makeSeriesPoints(model: model, metric: .memoryUsedGiB, range: range),
+                        color: Color(nsColor: .systemTeal),
+                        selectedDate: $hoverDate
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Swap used",
+                        unit: "GB",
+                        points: makeSeriesPoints(model: model, metric: .swapGiB, range: range),
+                        color: Color(nsColor: .systemPurple),
+                        selectedDate: $hoverDate
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Compressed memory",
+                        unit: "GB",
+                        points: makeSeriesPoints(model: model, metric: .compressedGiB, range: range),
+                        color: Color(nsColor: .systemIndigo),
+                        selectedDate: $hoverDate
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Memory pressure",
+                        unit: "",
+                        points: makeSeriesPoints(model: model, metric: .memoryPressure, range: range),
+                        color: Color(nsColor: .systemOrange),
+                        selectedDate: $hoverDate,
+                        area: false,
+                        yDomain: 0...2,
+                        integerAxisLabels: ["Normal", "Warning", "Critical"],
+                        format: { value in
+                            let labels = ["Normal", "Warning", "Critical"]
+                            return labels[min(max(Int(value.rounded()), 0), 2)]
+                        }
+                    )
+                }
+            }
+
+            Card(title: "Top memory processes") {
+                if model.topMemoryProcesses.isEmpty {
+                    Text("Waiting for process samples…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(model.topMemoryProcesses, id: \.pid) { process in
+                            HStack(spacing: 8) {
+                                Image(systemName: "shippingbox")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 14)
+                                Text(process.name)
+                                    .font(.system(size: 12))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 6)
+                                Text(Formatters.cpuPercent(process.cpuPercent))
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(minWidth: 48, alignment: .trailing)
+                                Text(Formatters.megabytes(process.residentBytes))
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .frame(minWidth: 70, alignment: .trailing)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Disk
+
+private struct DiskSection: View {
+    @ObservedObject var model: MonitorModel
+    let range: ChartRange
+    @Binding var hoverDate: Date?
+
+    var body: some View {
+        let disk = model.snapshot?.disk
+        VStack(alignment: .leading, spacing: 16) {
+            if let disk {
+                capacityCard(disk)
+            }
+            LazyVGrid(columns: threeColumns, spacing: 12) {
+                StatCard(
+                    title: "Available",
+                    value: disk.map { Formatters.diskGB($0.availableBytes) } ?? "—",
+                    detail: disk.map { d in
+                        String(format: "%.0f%% of %@ · includes purgeable", d.totalBytes > 0 ? Double(d.availableBytes) / Double(d.totalBytes) * 100 : 0, Formatters.diskGB(d.totalBytes))
+                    } ?? "",
+                    level: model.statuses.disk.level
+                )
+                StatCard(
+                    title: "Strict free",
+                    value: disk.map { Formatters.diskGB($0.strictFreeBytes) } ?? "—",
+                    detail: "reported directly by the volume"
+                )
+                StatCard(
+                    title: "Docker image",
+                    value: disk?.dockerImageBytes.map { Formatters.diskGB($0) } ?? "—",
+                    detail: disk?.dockerImageBytes == nil ? "Docker Desktop disk image not found" : "allocated on APFS (sparse file)"
+                )
+            }
+
+            LazyVGrid(columns: twoColumns, spacing: 14) {
+                Card {
+                    HistoryChart(
+                        title: "Free space",
+                        unit: "GB",
+                        points: makeSeriesPoints(model: model, metric: .diskFreeGB, range: range),
+                        color: Color(nsColor: .systemIndigo),
+                        selectedDate: $hoverDate,
+                        format: { String(format: "%.0f", $0) }
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Docker disk image",
+                        unit: "GB",
+                        points: makeSeriesPoints(model: model, metric: .dockerImageGB, range: range),
+                        color: Color(nsColor: .systemOrange),
+                        selectedDate: $hoverDate,
+                        format: { String(format: "%.1f", $0) }
+                    )
+                }
+            }
+
+            Text("Docker Desktop's disk image is sparse — its apparent size can equal the whole disk. The values above are the bytes it actually occupies on APFS.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func capacityCard(_ disk: DiskSample) -> some View {
+        let fraction = disk.totalBytes > 0 ? min(max(Double(disk.availableBytes) / Double(disk.totalBytes), 0), 1) : 0
+        return Card(title: "Capacity") {
+            VStack(alignment: .leading, spacing: 8) {
+                GeometryReader { geometry in
+                    ZStack(alignment: .leading) {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Color.primary.opacity(0.08))
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(Theme.statusColor(model.statuses.disk.level == .normal ? .normal : model.statuses.disk.level).opacity(model.statuses.disk.level == .normal ? 0.45 : 0.85))
+                            .frame(width: max(4, geometry.size.width * fraction))
+                    }
+                }
+                .frame(height: 10)
+                HStack {
+                    Text("\(Formatters.diskGB(disk.availableBytes)) free of \(Formatters.diskGB(disk.totalBytes))")
+                        .font(.system(size: 12, weight: .medium))
+                        .monospacedDigit()
+                    Spacer()
+                    Text("\(Formatters.diskGB(max(disk.totalBytes, disk.availableBytes) - disk.availableBytes)) used · \(Int((fraction * 100).rounded()))% free")
+                        .font(.system(size: 12))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Network
+
+private struct NetworkSection: View {
+    @ObservedObject var model: MonitorModel
+    let range: ChartRange
+    @Binding var hoverDate: Date?
+
+    var body: some View {
+        let network = model.snapshot?.network
+        VStack(alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: threeColumns, spacing: 12) {
+                StatCard(
+                    title: "Download",
+                    value: network.map { Self.rate($0.receivedBytesPerSecond) } ?? "—",
+                    detail: network.map { "total \(Formatters.diskGB($0.totalReceivedBytes)) since boot" } ?? "measuring…"
+                )
+                StatCard(
+                    title: "Upload",
+                    value: network.map { Self.rate($0.sentBytesPerSecond) } ?? "—",
+                    detail: network.map { "total \(Formatters.diskGB($0.totalSentBytes)) since boot" } ?? "measuring…"
+                )
+                StatCard(
+                    title: "Scope",
+                    value: "All interfaces",
+                    detail: "up, non-loopback (en*, utun*, bridge*)"
+                )
+            }
+
+            LazyVGrid(columns: twoColumns, spacing: 14) {
+                Card {
+                    HistoryChart(
+                        title: "Download",
+                        unit: "MB/s",
+                        points: makeSeriesPoints(model: model, metric: .netRxMBs, range: range),
+                        color: Color(nsColor: .systemBlue),
+                        selectedDate: $hoverDate,
+                        format: { String(format: "%.2f", $0) }
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Upload",
+                        unit: "MB/s",
+                        points: makeSeriesPoints(model: model, metric: .netTxMBs, range: range),
+                        color: Color(nsColor: .systemGreen),
+                        selectedDate: $hoverDate,
+                        format: { String(format: "%.2f", $0) }
+                    )
+                }
+            }
+
+            Card(title: "Containers · cumulative network I/O") {
+                let rows = model.containerNetworkRows()
+                if rows.isEmpty {
+                    Text("No container network data. Docker may not be running, or containers are hidden in Settings → Docker.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(rows) { row in
+                            HStack(spacing: 8) {
+                                Image(systemName: "shippingbox")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 14)
+                                Text(row.name)
+                                    .font(.system(size: 12))
+                                    .lineLimit(1)
+                                Spacer(minLength: 6)
+                                Text("↓ \(Formatters.megabytes(row.rxBytes))")
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(minWidth: 86, alignment: .trailing)
+                                Text("↑ \(Formatters.megabytes(row.txBytes))")
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(minWidth: 86, alignment: .trailing)
+                            }
+                        }
+                        Text("Counters are cumulative since each container started; stats stream only while the popover is open, so values refresh then.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private static func rate(_ bytesPerSecond: Double) -> String {
+        if bytesPerSecond >= 1_000_000 {
+            return String(format: "%.2f MB/s", bytesPerSecond / 1_000_000.0)
+        }
+        return String(format: "%.0f KB/s", bytesPerSecond / 1_000.0)
+    }
+}
+
+// MARK: - Power & Thermal
+
+private struct PowerThermalSection: View {
+    @ObservedObject var model: MonitorModel
+    let range: ChartRange
+    @Binding var hoverDate: Date?
+
+    var body: some View {
+        let snapshot = model.snapshot
+        let thermal = snapshot?.thermal
+        let battery = snapshot?.battery
+        let temp = thermal?.temperature
+        VStack(alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: threeColumns, spacing: 12) {
+                StatCard(
+                    title: "Thermal state",
+                    value: thermal?.state.displayName ?? "—",
+                    detail: thermal?.pressureLevel.map { "system pressure level \($0)" } ?? "macOS thermal state",
+                    level: model.statuses.thermal.level
+                )
+                StatCard(
+                    title: "Hottest CPU die",
+                    value: temp?.hottestDieC.map { Formatters.temperature($0) } ?? "—",
+                    detail: temp.flatMap { reading in
+                        reading.hottestDieC.map { hottest in
+                            String(format: "avg %.1f°C · %d sensors · %@", reading.averageCPUDieC ?? hottest, reading.sensors.filter { $0.category.isCPU }.count, reading.source)
+                        }
+                    } ?? "No die sensor answered; using thermal state"
+                )
+                if let battery, battery.isPresent {
+                    StatCard(
+                        title: "Battery",
+                        value: battery.percent.map { String(format: "%.0f%%", $0) } ?? "—",
+                        detail: battery.isCharging ? "Charging" : (battery.isOnAC == true ? "On AC power" : "On battery")
+                    )
+                    StatCard(
+                        title: "Charging power",
+                        value: battery.chargingWatts.map { String(format: "%.1f W", $0) } ?? "—",
+                        detail: battery.adapterWatts.map { String(format: "adapter %@ W", String(format: "%.0f", $0)) } ?? "watts into battery when charging"
+                    )
+                }
+                StatCard(
+                    title: "Low Power Mode",
+                    value: model.isLowPowerMode ? "On" : "Off",
+                    detail: model.lowPowerPaused ? "sampling paused" : (model.lowPowerModePauseEnabled ? "sampling pauses when enabled" : "sampling continues")
+                )
+            }
+
+            LazyVGrid(columns: twoColumns, spacing: 14) {
+                Card {
+                    HistoryChart(
+                        title: "CPU die temperature",
+                        unit: "°C",
+                        points: makeSeriesPoints(model: model, metric: .dieTemp, range: range),
+                        color: Color(nsColor: .systemOrange),
+                        selectedDate: $hoverDate,
+                        format: { String(format: "%.1f", $0) }
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Thermal state",
+                        unit: "",
+                        points: makeSeriesPoints(model: model, metric: .thermalState, range: range),
+                        color: Color(nsColor: .systemRed),
+                        selectedDate: $hoverDate,
+                        area: false,
+                        yDomain: 0...3,
+                        integerAxisLabels: ["Nominal", "Fair", "Serious", "Critical"],
+                        format: { value in
+                            let labels = ["Nominal", "Fair", "Serious", "Critical"]
+                            return labels[min(max(Int(value.rounded()), 0), 3)]
+                        }
+                    )
+                }
+                if battery?.isPresent == true {
+                    Card {
+                        HistoryChart(
+                            title: "Charging power",
+                            unit: "W",
+                            points: makeSeriesPoints(model: model, metric: .chargingWatts, range: range),
+                            color: Color(nsColor: .systemGreen),
+                            selectedDate: $hoverDate,
+                            format: { String(format: "%.1f", $0) }
+                        )
+                    }
+                }
+            }
+
+            Card(title: "Heat contributors right now") {
+                VStack(alignment: .leading, spacing: 6) {
+                    let culprits = Array(model.culprits.prefix(3))
+                    if culprits.isEmpty {
+                        Text("No significant CPU consumers right now.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(culprits) { culprit in
+                        HStack(spacing: 8) {
+                            Image(systemName: "flame")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Theme.statusColor(model.statuses.cpu.level == .normal ? .normal : model.statuses.cpu.level))
+                                .frame(width: 14)
+                            Text(culprit.name)
+                                .font(.system(size: 12))
+                                .lineLimit(1)
+                            Spacer(minLength: 6)
+                            Text("\(Formatters.cpuPercent(culprit.cpuPercent)) CPU")
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    if let battery, battery.isPresent, battery.isCharging {
+                        HStack(spacing: 8) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Color(nsColor: .systemOrange))
+                                .frame(width: 14)
+                            Text("Charging adds heat")
+                                .font(.system(size: 12))
+                            Spacer(minLength: 6)
+                            Text(battery.chargingWatts.map { String(format: "%.1f W into battery", $0) } ?? "charging")
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Shared grid definitions
+
+private let twoColumns = [
+    GridItem(.flexible(), spacing: 14),
+    GridItem(.flexible(), spacing: 14),
+]
+
+private let threeColumns = [
+    GridItem(.flexible(), spacing: 12),
+    GridItem(.flexible(), spacing: 12),
+    GridItem(.flexible(), spacing: 12),
+]
+
+private let fourColumns = [
+    GridItem(.flexible(), spacing: 12),
+    GridItem(.flexible(), spacing: 12),
+    GridItem(.flexible(), spacing: 12),
+    GridItem(.flexible(), spacing: 12),
+]

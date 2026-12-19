@@ -78,6 +78,7 @@ final class MonitorModel: ObservableObject {
     @Published private(set) var dockerEngineLabel = "Docker Desktop VM"
     @Published private(set) var dockerSocketPath: String?
     @Published private(set) var dockerContainerCount = 0
+    @Published private(set) var topMemoryProcesses: [ProcessSample] = []
 
     @Published var menuBarDisplay: MenuBarDisplay {
         didSet {
@@ -130,6 +131,8 @@ final class MonitorModel: ObservableObject {
     var onOpenSettings: (() -> Void)?
     /// Called when a delivered notification is clicked.
     var onOpenPopover: (() -> Void)?
+    /// Called by the popover's "Open Dashboard" link.
+    var onOpenDashboard: (() -> Void)?
 
     // MARK: - Keys
 
@@ -382,6 +385,7 @@ final class MonitorModel: ObservableObject {
             let observed = snap.processes.filter { $0.pid != ownPID }
             let identities = resolver.identities(for: observed)
             lastRanked = tracker.update(at: now, processes: observed, identities: identities)
+            topMemoryProcesses = snap.topByMemory(6)
             refreshDockerChildren()
         }
 
@@ -601,12 +605,43 @@ final class MonitorModel: ObservableObject {
         return Self.clockFormatter.string(from: date)
     }
 
+    // MARK: - Dashboard data access
+
+    var topology: ChipInfo { engine.topology }
+
+    /// History values in display units for a metric and range.
+    func historyValues(for metric: HistoryMetric, range: ChartRange) -> [TimedValue] {
+        let now = snapshot?.uptime ?? ProcessInfo.processInfo.systemUptime
+        return engine.history.chartValues(for: metric, range: range, endingAt: now)
+    }
+
+    /// Converts a monotonic (uptime) timestamp from history into a wall-clock Date.
+    func date(forUptime uptime: TimeInterval) -> Date {
+        let referenceDate = snapshot?.timestamp ?? Date()
+        let referenceUptime = snapshot?.uptime ?? uptime
+        return referenceDate.addingTimeInterval(uptime - referenceUptime)
+    }
+
+    func containerNetworkRows() -> [ContainerNetworkRow] {
+        guard showDockerContainers else { return [] }
+        return docker.containers.map { info in
+            let stats = docker.statsByContainerID[info.id]
+            return ContainerNetworkRow(
+                id: info.id,
+                name: info.displayName,
+                rxBytes: stats?.networkRxBytes ?? 0,
+                txBytes: stats?.networkTxBytes ?? 0
+            )
+        }
+        .sorted { ($0.rxBytes &+ $0.txBytes) > ($1.rxBytes &+ $1.txBytes) }
+    }
+
     // MARK: - Diagnostics
 
     func diagnosticsText() -> String {
         guard let snapshot else { return "Eye of Providence — no sample yet." }
         let report = ProbeReport(
-            milestone: "M4",
+            milestone: "M5",
             topology: engine.topology,
             privateSensorCapabilities: PrivateSensors.capabilities,
             notes: [

@@ -186,6 +186,16 @@ public struct ProbeReport: Sendable, Codable {
                 lines.append("  battery          none (desktop or unavailable)")
             }
 
+            if let network = sample.network {
+                lines.append(
+                    String(
+                        format: "  network          ↓ %.2f MB/s · ↑ %.2f MB/s (all non-loopback interfaces)",
+                        network.receivedBytesPerSecond / 1_000_000.0,
+                        network.sentBytesPerSecond / 1_000_000.0
+                    )
+                )
+            }
+
             if let selfUsage = sample.selfUsage {
                 lines.append(
                     String(

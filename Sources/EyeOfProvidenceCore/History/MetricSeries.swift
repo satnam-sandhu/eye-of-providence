@@ -131,9 +131,17 @@ public final class HistoryStore {
     public var cpuTotal = MetricSeries()
     public var heatTierLoad = MetricSeries()
     public var memoryUsed = MetricSeries()
+    public var memoryCompressed = MetricSeries()
+    public var memoryPressure = MetricSeries()
     public var swapUsed = MetricSeries()
     public var hottestDie = MetricSeries()
+    public var thermalState = MetricSeries()
     public var diskAvailable = MetricSeries()
+    public var dockerImageUsed = MetricSeries()
+    public var networkRxRate = MetricSeries()
+    public var networkTxRate = MetricSeries()
+    public var batteryPercent = MetricSeries()
+    public var chargingWatts = MetricSeries()
 
     public init() {}
 
@@ -143,10 +151,43 @@ public final class HistoryStore {
             heatTierLoad.record(cpu.heatTierPercent, at: time)
         }
         memoryUsed.record(Double(snapshot.memory.usedBytes), at: time)
+        memoryCompressed.record(Double(snapshot.memory.compressedBytes), at: time)
+        memoryPressure.record(Double(Self.pressureValue(snapshot.memory.pressure)), at: time)
         swapUsed.record(Double(snapshot.memory.swapUsedBytes), at: time)
         if let hottest = snapshot.thermal.temperature?.hottestDieC {
             hottestDie.record(hottest, at: time)
         }
+        thermalState.record(Double(Self.thermalValue(snapshot.thermal.state)), at: time)
         diskAvailable.record(Double(snapshot.disk.availableBytes), at: time)
+        if let docker = snapshot.disk.dockerImageBytes {
+            dockerImageUsed.record(Double(docker), at: time)
+        }
+        if let network = snapshot.network {
+            networkRxRate.record(network.receivedBytesPerSecond, at: time)
+            networkTxRate.record(network.sentBytesPerSecond, at: time)
+        }
+        if snapshot.battery.isPresent, let percent = snapshot.battery.percent {
+            batteryPercent.record(percent, at: time)
+            if snapshot.battery.isCharging, let watts = snapshot.battery.chargingWatts {
+                chargingWatts.record(watts, at: time)
+            }
+        }
+    }
+
+    static func pressureValue(_ pressure: MemoryPressureLevel) -> Int {
+        switch pressure {
+        case .normal: return 0
+        case .warning: return 1
+        case .critical: return 2
+        }
+    }
+
+    static func thermalValue(_ state: ThermalStateLevel) -> Int {
+        switch state {
+        case .nominal: return 0
+        case .fair: return 1
+        case .serious: return 2
+        case .critical: return 3
+        }
     }
 }

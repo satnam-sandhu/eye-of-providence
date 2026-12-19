@@ -17,7 +17,7 @@ struct PopoverRootView: View {
             if let snapshot = model.snapshot {
                 tileGrid(snapshot)
                 CulpritListView(culprits: model.culprits)
-                batteryStrip(snapshot.battery)
+                footer(snapshot.battery)
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -187,12 +187,11 @@ struct PopoverRootView: View {
         return slice.reduce(0, +) / Double(slice.count)
     }
 
-    // MARK: - Battery strip
+    // MARK: - Footer (battery strip + dashboard link)
 
-    @ViewBuilder
-    private func batteryStrip(_ battery: BatterySample) -> some View {
-        if battery.isPresent, let percent = battery.percent {
-            HStack(spacing: 5) {
+    private func footer(_ battery: BatterySample) -> some View {
+        HStack(spacing: 6) {
+            if battery.isPresent, let percent = battery.percent {
                 Image(systemName: battery.isCharging ? "bolt.fill" : "battery.75")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
@@ -200,9 +199,25 @@ struct PopoverRootView: View {
                     .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                Spacer(minLength: 0)
+                    .lineLimit(1)
+                    .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Button {
+                model.onOpenDashboard?()
+            } label: {
+                HStack(spacing: 3) {
+                    Text("Open Dashboard")
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .semibold))
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Open the dashboard window")
+            .accessibilityLabel("Open Dashboard")
         }
     }
 

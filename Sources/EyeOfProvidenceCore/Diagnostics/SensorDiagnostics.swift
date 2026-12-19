@@ -35,6 +35,7 @@ public struct SampleReport: Sendable, Codable {
     public let topCPU: [ProcessSample]
     public let topMemory: [ProcessSample]
     public let selfUsage: SelfUsage?
+    public let network: NetworkSample?
 
     public init(snapshot: MetricsSnapshot, topCPU: Int = 8, topMemory: Int = 5) {
         let formatter = ISO8601DateFormatter()
@@ -49,6 +50,7 @@ public struct SampleReport: Sendable, Codable {
         self.topCPU = snapshot.topByCPU(topCPU)
         self.topMemory = snapshot.topByMemory(topMemory)
         self.selfUsage = snapshot.selfUsage
+        self.network = snapshot.network
     }
 }
 
