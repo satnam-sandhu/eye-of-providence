@@ -1,0 +1,108 @@
+import Foundation
+
+/// Owns every sampler and composes immutable `MetricsSnapshot`s.
+/// Synchronous and single-threaded by design: callers schedule it on a serial
+/// queue (the app) or directly (the probe CLI).
+public final class SamplerEngine {
+    public let topology: ChipInfo
+    public let history = HistoryStore()
+
+    private let cpuSampler: CPUSampler
+    private let memorySampler: MemorySampler
+    private let diskSampler = DiskSampler()
+    private let batterySampler = BatterySampler()
+    private let processSampler = ProcessSampler()
+    private let temperatureChain: TemperatureProviderChain
+    private let thermalSampler = ThermalSampler()
+    private let selfTracker = SelfUsageTracker()
+    private let profilingEnabled = ProcessInfo.processInfo.environment["EOP_PROFILE"] != nil
+
+    public init(topology: ChipInfo = Topology.current()) {
+        self.topology = topology
+        self.cpuSampler = CPUSampler(topology: topology)
+        self.memorySampler = MemorySampler(
+            totalBytes: topology.memoryBytes > 0 ? topology.memoryBytes : nil
+        )
+        self.temperatureChain = TemperatureProviderChain()
+
+        // Prime tick baselines so the first real snapshot already has a delta.
+        self.cpuSampler.prime()
+        self.processSampler.prime()
+        _ = self.selfTracker.sample()
+    }
+
+    /// Re-reads the expensive disk fields (Finder-style available capacity and
+    /// Docker image size). Call when the popover opens and at most every ~60 s.
+    public func refreshSlowFields() {
+        diskSampler.refreshSlowFields()
+    }
+
+    public func takeSnapshot(includeProcesses: Bool = true) -> MetricsSnapshot {
+        let profiling = profilingEnabled
+        var lapStart = MonotonicClock.nowNs()
+        var laps: [(String, Double)] = []
+        func lap(_ name: String) {
+            let now = MonotonicClock.nowNs()
+            laps.append((name, Double(now - lapStart) / 1_000_000.0))
+            lapStart = now
+        }
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let cpu = cpuSampler.sample()
+        lap("cpu")
+        let memory = memorySampler.sample()
+        lap("memory")
+        let disk = diskSampler.sample()
+        lap("disk")
+        let battery = batterySampler.sample()
+        lap("battery")
+        let temperature = temperatureChain.read()
+        lap("temperature")
+        let thermal = thermalSampler.sample(temperature: temperature)
+        let processes = includeProcesses ? processSampler.sample() : []
+        lap("processes")
+        let selfUsage = selfTracker.sample()
+        if profiling {
+            let detail = laps.map { String(format: "%@=%.2fms", $0.0, $0.1) }.joined(separator: " ")
+            FileHandle.standardError.write(Data("EOP_PROFILE \(detail)\n".utf8))
+        }
+
+        let snapshot = MetricsSnapshot(
+            timestamp: Date(),
+            uptime: now,
+            cpu: cpu,
+            memory: memory,
+            thermal: thermal,
+            disk: disk,
+            battery: battery,
+            processes: processes,
+            selfUsage: selfUsage
+        )
+        history.record(snapshot, at: now)
+        return snapshot
+    }
+
+    /// Sleeps briefly so the primed baselines produce a meaningful delta, then
+    /// takes one snapshot. Used by `eye-probe`.
+    public func takeSnapshotAfterBaseline(
+        delaySeconds: Double = 1.0,
+        includeProcesses: Bool = true
+    ) -> MetricsSnapshot {
+        if delaySeconds > 0 {
+            Thread.sleep(forTimeInterval: delaySeconds)
+        }
+        return takeSnapshot(includeProcesses: includeProcesses)
+    }
+
+    public func sensorDiagnostics(from snapshot: MetricsSnapshot) -> SensorDiagnostics {
+        let reading = snapshot.thermal.temperature
+        let sensors = reading?.sensors ?? []
+        return SensorDiagnostics(
+            availableSources: temperatureChain.availableSources,
+            smcKeyCount: temperatureChain.smcKeyCount,
+            activeSource: reading?.source,
+            cpuSensorCount: sensors.filter { $0.category.isCPU }.count,
+            gpuSensorCount: sensors.filter { $0.category == .gpu }.count
+        )
+    }
+}

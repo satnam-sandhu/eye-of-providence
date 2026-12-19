@@ -1,0 +1,68 @@
+import Foundation
+
+/// Which temperature sources initialized and answered on this machine.
+public struct SensorDiagnostics: Sendable, Codable, Equatable {
+    public let availableSources: [String]
+    public let smcKeyCount: Int
+    public let activeSource: String?
+    public let cpuSensorCount: Int
+    public let gpuSensorCount: Int
+
+    public init(
+        availableSources: [String],
+        smcKeyCount: Int,
+        activeSource: String?,
+        cpuSensorCount: Int,
+        gpuSensorCount: Int
+    ) {
+        self.availableSources = availableSources
+        self.smcKeyCount = smcKeyCount
+        self.activeSource = activeSource
+        self.cpuSensorCount = cpuSensorCount
+        self.gpuSensorCount = gpuSensorCount
+    }
+}
+
+/// Trimmed, serializable summary of one snapshot for `eye-probe`.
+public struct SampleReport: Sendable, Codable {
+    public let timestamp: String
+    public let uptimeSeconds: Double
+    public let cpu: CPUSample?
+    public let memory: MemorySample
+    public let thermal: ThermalSample
+    public let disk: DiskSample
+    public let battery: BatterySample
+    public let topCPU: [ProcessSample]
+    public let topMemory: [ProcessSample]
+    public let selfUsage: SelfUsage?
+
+    public init(snapshot: MetricsSnapshot, topCPU: Int = 8, topMemory: Int = 5) {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        self.timestamp = formatter.string(from: snapshot.timestamp)
+        self.uptimeSeconds = snapshot.uptime
+        self.cpu = snapshot.cpu
+        self.memory = snapshot.memory
+        self.thermal = snapshot.thermal
+        self.disk = snapshot.disk
+        self.battery = snapshot.battery
+        self.topCPU = snapshot.topByCPU(topCPU)
+        self.topMemory = snapshot.topByMemory(topMemory)
+        self.selfUsage = snapshot.selfUsage
+    }
+}
+
+/// Self-overhead measured over a `--watch` run.
+public struct WatchReport: Sendable, Codable {
+    public let durationSeconds: Double
+    public let samples: Int
+    public let selfCPUPercent: Double
+    public let peakResidentBytes: UInt64
+
+    public init(durationSeconds: Double, samples: Int, selfCPUPercent: Double, peakResidentBytes: UInt64) {
+        self.durationSeconds = durationSeconds
+        self.samples = samples
+        self.selfCPUPercent = selfCPUPercent
+        self.peakResidentBytes = peakResidentBytes
+    }
+}

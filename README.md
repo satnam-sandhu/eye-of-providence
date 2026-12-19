@@ -8,8 +8,11 @@ Native Swift 6 + SwiftUI menu-bar agent. macOS 14+. Any Apple Silicon Mac
 
 ## Status
 
-**M0 — scaffold & probe.** Topology discovery and the agent shell are wired;
-samplers land in M1, popover UI in M2, Docker container attribution in M3.
+**M1 — core sampling engine.** Topology, CPU (per core / per performance
+tier), memory (used / compressed / swap / pressure), thermal state + die
+temperatures (SMC → HID fallback), disk, battery/charging watts, top
+processes and self-overhead are sampled in-process. Popover UI lands in M2,
+Docker container attribution in M3, alerts in M4, main window in M5.
 
 ## Build & run
 
@@ -17,8 +20,9 @@ samplers land in M1, popover UI in M2, Docker container attribution in M3.
 scripts/build_app.sh            # release build → dist/Eye of Providence.app (ad-hoc signed)
 open "dist/Eye of Providence.app"
 
-scripts/probe.sh                # diagnostics for this Mac
+scripts/probe.sh                # one live sample + sensor diagnostics for this Mac
 scripts/probe.sh --json
+scripts/probe.sh --watch 15 --interval 5000 --quiet   # self-overhead at menu-bar cadence
 
 swift test                      # core unit tests
 ```

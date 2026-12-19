@@ -1,0 +1,143 @@
+import Foundation
+
+public struct RollupSample: Sendable, Equatable, Codable {
+    /// Start of the time bucket (seconds on the same clock as sample timestamps).
+    public let bucketStart: TimeInterval
+    public let mean: Double
+    public let peak: Double
+    public let count: Int
+
+    public init(bucketStart: TimeInterval, mean: Double, peak: Double, count: Int) {
+        self.bucketStart = bucketStart
+        self.mean = mean
+        self.peak = peak
+        self.count = count
+    }
+}
+
+/// One metric's history at three resolutions:
+/// - fine: last 600 samples (~10 min at 1 Hz)
+/// - ten-second rollups: last 6 h (2,160 buckets)
+/// - one-minute rollups: last 24 h (1,440 buckets)
+///
+/// Rollups are accumulated from timestamps (not sample count), so switching
+/// between 1 s and 5 s cadence, or pausing while asleep, never distorts them.
+public struct MetricSeries: Sendable {
+    private struct Accumulator {
+        let bucketIndex: Int
+        var sum: Double
+        var peak: Double
+        var count: Int
+
+        init(bucketIndex: Int, value: Double) {
+            self.bucketIndex = bucketIndex
+            self.sum = value
+            self.peak = value
+            self.count = 1
+        }
+
+        mutating func add(_ value: Double) {
+            sum += value
+            if value > peak { peak = value }
+            count += 1
+        }
+
+        var mean: Double { count > 0 ? sum / Double(count) : 0 }
+    }
+
+    public static let fineCapacity = 600
+    public static let tenSecondCapacity = 2160
+    public static let oneMinuteCapacity = 1440
+    public static let tenSecondInterval: TimeInterval = 10
+    public static let oneMinuteInterval: TimeInterval = 60
+
+    private var fineBuffer = RingBuffer<TimedValue>(capacity: MetricSeries.fineCapacity)
+    private var tenSecondBuffer = RingBuffer<RollupSample>(capacity: MetricSeries.tenSecondCapacity)
+    private var oneMinuteBuffer = RingBuffer<RollupSample>(capacity: MetricSeries.oneMinuteCapacity)
+    private var tenAccumulator: Accumulator?
+    private var minuteAccumulator: Accumulator?
+
+    public init() {}
+
+    public var fineValues: [TimedValue] { fineBuffer.elements }
+    public var tenSecondRollups: [RollupSample] { tenSecondBuffer.elements }
+    public var oneMinuteRollups: [RollupSample] { oneMinuteBuffer.elements }
+
+    public mutating func record(_ value: Double, at time: TimeInterval) {
+        let t = max(time, 0)
+        fineBuffer.append(TimedValue(time: t, value: value))
+        accumulate(value, at: t, interval: Self.tenSecondInterval, current: &tenAccumulator, buffer: &tenSecondBuffer)
+        accumulate(value, at: t, interval: Self.oneMinuteInterval, current: &minuteAccumulator, buffer: &oneMinuteBuffer)
+    }
+
+    /// Finalizes in-progress buckets (useful for tests and for reading the
+    /// latest rollup before its bucket closes).
+    public mutating func flush() {
+        if let acc = tenAccumulator {
+            tenSecondBuffer.append(Self.sample(from: acc, interval: Self.tenSecondInterval))
+            tenAccumulator = nil
+        }
+        if let acc = minuteAccumulator {
+            oneMinuteBuffer.append(Self.sample(from: acc, interval: Self.oneMinuteInterval))
+            minuteAccumulator = nil
+        }
+    }
+
+    /// Fine samples within the last `seconds` ending at `now` (inclusive).
+    public func fineValues(lastSeconds seconds: TimeInterval, endingAt now: TimeInterval) -> [TimedValue] {
+        let cutoff = now - seconds
+        return fineBuffer.elements.filter { $0.time >= cutoff && $0.time <= now }
+    }
+
+    private func accumulate(
+        _ value: Double,
+        at time: TimeInterval,
+        interval: TimeInterval,
+        current: inout Accumulator?,
+        buffer: inout RingBuffer<RollupSample>
+    ) {
+        let bucketIndex = Int((time / interval).rounded(.down))
+        if var existing = current, existing.bucketIndex == bucketIndex {
+            existing.add(value)
+            current = existing
+        } else {
+            if let finished = current {
+                buffer.append(Self.sample(from: finished, interval: interval))
+            }
+            current = Accumulator(bucketIndex: bucketIndex, value: value)
+        }
+    }
+
+    private static func sample(from accumulator: Accumulator, interval: TimeInterval) -> RollupSample {
+        RollupSample(
+            bucketStart: TimeInterval(accumulator.bucketIndex) * interval,
+            mean: accumulator.mean,
+            peak: accumulator.peak,
+            count: accumulator.count
+        )
+    }
+}
+
+/// Named metric histories recorded by the sampler engine. Small, in-memory,
+/// no disk writes.
+public final class HistoryStore {
+    public var cpuTotal = MetricSeries()
+    public var heatTierLoad = MetricSeries()
+    public var memoryUsed = MetricSeries()
+    public var swapUsed = MetricSeries()
+    public var hottestDie = MetricSeries()
+
+    public init() {}
+
+    public func record(_ snapshot: MetricsSnapshot, at time: TimeInterval) {
+        if let cpu = snapshot.cpu {
+            cpuTotal.record(cpu.totalPercent, at: time)
+            heatTierLoad.record(cpu.heatTierPercent, at: time)
+        }
+        memoryUsed.record(Double(snapshot.memory.usedBytes), at: time)
+        swapUsed.record(Double(snapshot.memory.swapUsedBytes), at: time)
+        if let hottest = snapshot.thermal.temperature?.hottestDieC {
+            hottestDie.record(hottest, at: time)
+        }
+    }
+}
