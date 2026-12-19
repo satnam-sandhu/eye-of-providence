@@ -7,9 +7,8 @@ struct EyeOfProvidenceApplication: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        // The agent lives in the menu bar. A real Settings scene arrives with
-        // settings in M2; keeping an empty one now gives the app a valid
-        // scene graph without opening any window.
+        // The agent lives in the menu bar with AppKit-managed windows; an empty
+        // Settings scene keeps the SwiftUI scene graph valid.
         Settings {
             EmptyView()
         }
@@ -17,9 +16,11 @@ struct EyeOfProvidenceApplication: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+    private let model = MonitorModel()
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
+    private var settingsWindow: NSWindow?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Accessory policy: no Dock icon, even when launched as a bare binary.
@@ -28,42 +29,125 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureStatusItem()
+        configurePopover()
+        model.onMenuBarUpdate = { [weak self] title, level, display in
+            self?.updateStatusItem(title: title, level: level, display: display)
+        }
+        model.onOpenSettings = { [weak self] in
+            self?.popover.performClose(nil)
+            self?.openSettings()
+        }
+
+        // Development hook: `EOP_AUTO_OPEN_POPOVER=1` opens the popover shortly
+        // after launch so screenshots and smoke tests do not need a click.
+        let environment = ProcessInfo.processInfo.environment
+        if environment["EOP_AUTO_OPEN_POPOVER"] == "1" {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                self?.togglePopover()
+            }
+        }
+        // Development hook: `EOP_RENDER_POPOVER=/path/prefix` samples for a few
+        // seconds, renders the popover off-screen in light and dark mode to
+        // `<prefix>-light.png` / `<prefix>-dark.png`, then exits.
+        if let prefix = environment["EOP_RENDER_POPOVER"], !prefix.isEmpty {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.model.setPopoverVisible(true)
+                try? await Task.sleep(for: .seconds(4))
+                Self.renderPreview(model: self.model, prefix: prefix)
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
+    @MainActor
+    private static func renderPreview(model: MonitorModel, prefix: String) {
+        for (name, scheme) in [("light", ColorScheme.light), ("dark", ColorScheme.dark)] {
+            let content = PopoverRootView(model: model)
+                .background(scheme == .dark ? Color(nsColor: .windowBackgroundColor) : Color(nsColor: .windowBackgroundColor))
+                .environment(\.colorScheme, scheme)
+            let renderer = ImageRenderer(content: content)
+            renderer.scale = 2
+            guard let image = renderer.nsImage,
+                  let tiff = image.tiffRepresentation,
+                  let bitmap = NSBitmapImageRep(data: tiff),
+                  let png = bitmap.representation(using: .png, properties: [:])
+            else { continue }
+            try? png.write(to: URL(fileURLWithPath: "\(prefix)-\(name).png"))
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         false
     }
 
+    // MARK: - Status item
+
     private func configureStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = item.button {
-            let title = NSMutableAttributedString(
-                string: "● EoP",
-                attributes: [
-                    .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular),
-                    .foregroundColor: NSColor.labelColor,
-                ]
-            )
-            button.attributedTitle = title
-            button.toolTip = "Eye of Providence — scaffold (M0)"
+            button.title = "CPU  —"
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+            button.image = Self.dotImage(color: Theme.statusNSColor(.normal))
+            button.imagePosition = .imageLeading
+            button.imageHugsTitle = true
+            button.toolTip = "Eye of Providence"
             button.target = self
             button.action = #selector(statusItemClicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
         }
         statusItem = item
+    }
 
-        popover.behavior = .transient
-        popover.animates = true
-        popover.contentSize = NSSize(width: 360, height: 190)
-        popover.contentViewController = NSHostingController(rootView: PlaceholderPopoverView())
+    private func updateStatusItem(title: String, level: StatusLevel, display: MonitorModel.MenuBarDisplay) {
+        guard let button = statusItem?.button else { return }
+        button.image = Self.dotImage(color: Theme.statusNSColor(level))
+        button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
+        button.title = title
+        button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        switch level {
+        case .normal:
+            button.toolTip = "Eye of Providence"
+        case .elevated:
+            button.toolTip = "Eye of Providence — elevated"
+        case .high:
+            button.toolTip = "Eye of Providence — high"
+        }
+    }
+
+    /// Small anti-aliased status dot. Neutral grey when healthy, orange/red otherwise.
+    private static func dotImage(color: NSColor) -> NSImage {
+        let size = NSSize(width: 10, height: 10)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let dotRect = NSRect(x: 1.5, y: 1.5, width: 7, height: 7)
+            color.setFill()
+            NSBezierPath(ovalIn: dotRect).fill()
+            return true
+        }
+        image.isTemplate = false
+        return image
     }
 
     @objc private func statusItemClicked(_ sender: Any?) {
-        if let event = NSApp.currentEvent, event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
+        if let event = NSApp.currentEvent,
+           event.type == .rightMouseUp || event.modifierFlags.contains(.control) {
             showContextMenu()
         } else {
             togglePopover()
         }
+    }
+
+    // MARK: - Popover
+
+    private func configurePopover() {
+        let hosting = NSHostingController(rootView: PopoverRootView(model: model))
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
+        popover.contentSize = NSSize(width: Theme.popoverWidth, height: 440)
+        popover.behavior = .transient
+        popover.animates = true
+        popover.delegate = self
     }
 
     private func togglePopover() {
@@ -77,24 +161,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController?.view.window?.makeKey()
     }
 
+    func popoverDidShow(_ notification: Notification) {
+        model.setPopoverVisible(true)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        model.setPopoverVisible(false)
+    }
+
+    // MARK: - Context menu
+
     private func showContextMenu() {
         let menu = NSMenu()
 
-        let placeholder = NSMenuItem(
-            title: "Monitoring starts in M1",
-            action: nil,
+        let pauseItem = NSMenuItem(
+            title: model.paused ? "Resume sampling" : "Pause sampling",
+            action: #selector(togglePause),
             keyEquivalent: ""
         )
-        placeholder.isEnabled = false
-        menu.addItem(placeholder)
+        pauseItem.target = self
+        menu.addItem(pauseItem)
+
+        let alertTitle = model.alertsMuted ? "Resume alerts" : "Pause alerts for 1 hour"
+        let alertsItem = NSMenuItem(title: alertTitle, action: #selector(toggleAlertsMute), keyEquivalent: "")
+        alertsItem.target = self
+        menu.addItem(alertsItem)
+
         menu.addItem(.separator())
 
-        let quit = NSMenuItem(
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(
             title: "Quit Eye of Providence",
             action: #selector(NSApplication.terminate(_:)),
             keyEquivalent: "q"
         )
-        menu.addItem(quit)
+        menu.addItem(quitItem)
 
         if let button = statusItem?.button {
             menu.popUp(
@@ -103,5 +209,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 in: button
             )
         }
+    }
+
+    @objc private func togglePause() {
+        model.togglePause()
+    }
+
+    @objc private func toggleAlertsMute() {
+        model.toggleAlertsMute()
+    }
+
+    // MARK: - Settings window
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            let root = SettingsView(model: model)
+            let hosting = NSHostingController(rootView: root)
+            let window = NSWindow(contentViewController: hosting)
+            window.title = "Eye of Providence Settings"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            window.setFrameAutosaveName("SettingsWindow")
+            settingsWindow = window
+        }
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
     }
 }

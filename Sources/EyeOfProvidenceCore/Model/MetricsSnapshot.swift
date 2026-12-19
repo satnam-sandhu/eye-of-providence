@@ -3,11 +3,13 @@ import Foundation
 public struct SelfUsage: Sendable, Codable, Equatable {
     /// CPU used by this app, where 100% = one fully busy core.
     public let cpuPercent: Double
-    public let residentBytes: UInt64
+    /// Physical memory footprint (private + compressed + IOKit mappings), the
+    /// number macOS considers "memory used" for this process.
+    public let footprintBytes: UInt64
 
-    public init(cpuPercent: Double, residentBytes: UInt64) {
+    public init(cpuPercent: Double, footprintBytes: UInt64) {
         self.cpuPercent = cpuPercent
-        self.residentBytes = residentBytes
+        self.footprintBytes = footprintBytes
     }
 }
 

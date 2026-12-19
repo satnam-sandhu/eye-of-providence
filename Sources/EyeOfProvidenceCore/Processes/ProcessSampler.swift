@@ -163,7 +163,7 @@ public final class SelfUsageTracker {
         if let cpuNow { lastCPUTimeNs = cpuNow }
         lastWallNs = wallNow
 
-        var residentBytes: UInt64 = 0
+        var footprintBytes: UInt64 = 0
         var info = rusage_info_v2()
         let pid = getpid()
         let result = withUnsafeMutablePointer(to: &info) { pointer -> Int32 in
@@ -172,9 +172,11 @@ public final class SelfUsageTracker {
             }
         }
         if result == 0 {
-            residentBytes = info.ri_resident_size
+            // Physical footprint excludes clean shared framework pages that RSS
+            // counts, and matches what Activity Monitor calls "Memory".
+            footprintBytes = info.ri_phys_footprint
         }
-        return SelfUsage(cpuPercent: cpuPercent, residentBytes: residentBytes)
+        return SelfUsage(cpuPercent: cpuPercent, footprintBytes: footprintBytes)
     }
 
     private static func processCPUTimeNs() -> UInt64? {

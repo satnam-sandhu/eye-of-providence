@@ -89,6 +89,13 @@ public struct MetricSeries: Sendable {
         return fineBuffer.elements.filter { $0.time >= cutoff && $0.time <= now }
     }
 
+    /// Mean of fine samples within the trailing window, or nil when empty.
+    public func average(lastSeconds seconds: TimeInterval, endingAt now: TimeInterval) -> Double? {
+        let values = fineValues(lastSeconds: seconds, endingAt: now)
+        guard !values.isEmpty else { return nil }
+        return values.reduce(0.0) { $0 + $1.value } / Double(values.count)
+    }
+
     private func accumulate(
         _ value: Double,
         at time: TimeInterval,
@@ -126,6 +133,7 @@ public final class HistoryStore {
     public var memoryUsed = MetricSeries()
     public var swapUsed = MetricSeries()
     public var hottestDie = MetricSeries()
+    public var diskAvailable = MetricSeries()
 
     public init() {}
 
@@ -139,5 +147,6 @@ public final class HistoryStore {
         if let hottest = snapshot.thermal.temperature?.hottestDieC {
             hottestDie.record(hottest, at: time)
         }
+        diskAvailable.record(Double(snapshot.disk.availableBytes), at: time)
     }
 }

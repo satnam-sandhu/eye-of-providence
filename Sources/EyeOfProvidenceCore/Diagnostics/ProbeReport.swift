@@ -186,9 +186,9 @@ public struct ProbeReport: Sendable, Codable {
             if let selfUsage = sample.selfUsage {
                 lines.append(
                     String(
-                        format: "  self             cpu %.2f%% of one core · resident %.1f MB",
+                        format: "  self             cpu %.2f%% of one core · footprint %.1f MB",
                         selfUsage.cpuPercent,
-                        Double(selfUsage.residentBytes) / 1_048_576.0
+                        Double(selfUsage.footprintBytes) / 1_048_576.0
                     )
                 )
             }
@@ -243,7 +243,7 @@ public struct ProbeReport: Sendable, Codable {
             )
             lines.append(
                 String(
-                    format: "  peak resident    %.1f MB (%@ < 60 MB budget)",
+                    format: "  peak footprint   %.1f MB (%@ < 60 MB budget)",
                     Double(watch.peakResidentBytes) / 1_048_576.0,
                     rssStatus
                 )

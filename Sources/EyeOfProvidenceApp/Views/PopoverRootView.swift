@@ -1,0 +1,217 @@
+import EyeOfProvidenceCore
+import SwiftUI
+
+/// The 360 pt menu bar popover: verdict line, 2×2 tiles, top consumers,
+/// battery strip.
+struct PopoverRootView: View {
+    @ObservedObject var model: MonitorModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            if let snapshot = model.snapshot {
+                tileGrid(snapshot)
+                CulpritListView(culprits: model.culprits)
+                batteryStrip(snapshot.battery)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Taking first sample…")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, minHeight: 120)
+            }
+        }
+        .padding(Theme.padding)
+        .frame(width: Theme.popoverWidth, alignment: .leading)
+    }
+
+    // MARK: - Header / verdict
+
+    private var header: some View {
+        HStack(spacing: 7) {
+            Circle()
+                .fill(Theme.statusColor(model.verdict.level))
+                .frame(width: 7, height: 7)
+            Text(model.verdict.text)
+                .font(.system(size: 13, weight: .semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.72)
+                .truncationMode(.tail)
+                .help(model.verdict.text)
+            Spacer(minLength: 4)
+            if model.paused {
+                Text("Paused")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                model.onOpenSettings?()
+            } label: {
+                Image(systemName: "gearshape")
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Settings")
+            .accessibilityLabel("Settings")
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Tiles
+
+    private func tileGrid(_ snapshot: MetricsSnapshot) -> some View {
+        LazyVGrid(
+            columns: [
+                GridItem(.flexible(), spacing: Theme.tileGutter),
+                GridItem(.flexible(), spacing: Theme.tileGutter),
+            ],
+            spacing: Theme.tileGutter
+        ) {
+            cpuTile(snapshot)
+            memoryTile(snapshot)
+            thermalTile(snapshot)
+            diskTile(snapshot)
+        }
+    }
+
+    private func cpuTile(_ snapshot: MetricsSnapshot) -> some View {
+        let status = model.statuses.cpu
+        let cpu = snapshot.cpu
+        let value = cpu.map { String(format: "%.0f%%", $0.totalPercent) } ?? "—"
+        let history = model.sparklines.cpu
+        let avg1m = trailingAverage(history, seconds: 60, window: 300)
+        let avg5m = trailingAverage(history, seconds: 300, window: 300)
+        let detail: String
+        if let avg1m, let avg5m {
+            detail = "1m \(Formatters.cpuPercent(avg1m)) · 5m \(Formatters.cpuPercent(avg5m))"
+        } else {
+            detail = cpu == nil ? "measuring…" : "heat tier \(String(format: "%.0f%%", cpu?.heatTierPercent ?? 0))"
+        }
+        return TileCard(
+            title: "CPU",
+            value: value,
+            detail: detail,
+            level: status.level,
+            statusWord: status.word,
+            sparkline: history,
+            accessibilitySummary: "\(value), \(detail), \(status.word)"
+        )
+    }
+
+    private func memoryTile(_ snapshot: MetricsSnapshot) -> some View {
+        let status = model.statuses.memory
+        let memory = snapshot.memory
+        let pressureWord = memory.pressure.displayName
+        var detail = String(
+            format: "%.1f of %.0f GB",
+            Formatters.memoryGBValue(memory.usedBytes),
+            Formatters.memoryGBValue(memory.totalBytes)
+        )
+        if memory.swapUsedBytes > 0 {
+            detail += " · swap \(Formatters.memoryGB(memory.swapUsedBytes))"
+        }
+        return TileCard(
+            title: "MEMORY",
+            value: pressureWord,
+            detail: detail,
+            level: status.level,
+            statusWord: pressureWord,
+            sparkline: model.sparklines.memoryUsedGiB,
+            accessibilitySummary: "\(pressureWord), \(detail)"
+        )
+    }
+
+    private func thermalTile(_ snapshot: MetricsSnapshot) -> some View {
+        let status = model.statuses.thermal
+        let thermal = snapshot.thermal
+        let stateWord = thermal.state.displayName
+        let temp = thermal.temperature?.hottestDieC
+        let value = temp.map { Formatters.temperature($0) } ?? stateWord
+        var detailParts: [String] = []
+        if temp != nil { detailParts.append(stateWord) }
+        if let cpu = snapshot.cpu, let heatTier = cpu.tiers.first {
+            detailParts.append("\(heatTier.name) \(String(format: "%.0f%%", heatTier.usagePercent))")
+        }
+        let detail = detailParts.isEmpty ? thermal.state.displayName : detailParts.joined(separator: " · ")
+        let summaryTemp = temp.map { Formatters.temperature($0) } ?? "unavailable"
+        return TileCard(
+            title: "THERMAL",
+            value: value,
+            detail: detail,
+            level: status.level,
+            statusWord: stateWord,
+            sparkline: model.sparklines.thermalC,
+            accessibilitySummary: "\(value), state \(stateWord), \(detail)"
+        )
+        .help(temp == nil ? "No die-temperature sensor answered on this Mac; showing thermal state." : "Hottest CPU die sensor (\(thermal.temperature?.source ?? "unknown") source)")
+        .accessibilityHint(temp == nil ? "No die-temperature sensor answered" : "")
+        .id(summaryTemp)
+    }
+
+    private func diskTile(_ snapshot: MetricsSnapshot) -> some View {
+        let status = model.statuses.disk
+        let disk = snapshot.disk
+        let value = "\(Formatters.diskGB(disk.availableBytes)) free"
+        var detail = "of \(Formatters.diskGB(disk.totalBytes))"
+        if let docker = disk.dockerImageBytes {
+            detail += " · Docker \(Formatters.diskGB(docker))"
+        }
+        return TileCard(
+            title: "DISK",
+            value: value,
+            detail: detail,
+            level: status.level,
+            statusWord: status.word,
+            sparkline: model.sparklines.diskFreeGB,
+            accessibilitySummary: "\(value), \(detail)"
+        )
+    }
+
+    /// Mean of sparkline samples inside the trailing `seconds` of a `window`-second
+    /// series whose samples are equally spaced (1 Hz while the popover is open).
+    private func trailingAverage(_ values: [Double], seconds: Double, window: Double) -> Double? {
+        guard values.count >= 2, window > 0 else { return nil }
+        let count = min(values.count, max(2, Int((Double(values.count) * seconds / window).rounded())))
+        let slice = values.suffix(count)
+        guard !slice.isEmpty else { return nil }
+        return slice.reduce(0, +) / Double(slice.count)
+    }
+
+    // MARK: - Battery strip
+
+    @ViewBuilder
+    private func batteryStrip(_ battery: BatterySample) -> some View {
+        if battery.isPresent, let percent = battery.percent {
+            HStack(spacing: 5) {
+                Image(systemName: battery.isCharging ? "bolt.fill" : "battery.75")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Text(batteryText(battery, percent: percent))
+                    .font(.system(size: 11))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func batteryText(_ battery: BatterySample, percent: Double) -> String {
+        let level = String(format: "Battery %.0f%%", percent)
+        if battery.isCharging {
+            if let watts = battery.chargingWatts {
+                return "\(level) · Charging \(String(format: "%.1f W", watts))"
+            }
+            return "\(level) · Charging"
+        }
+        if battery.isOnAC == true {
+            return "\(level) · On AC power"
+        }
+        return "\(level) · On battery"
+    }
+}

@@ -8,11 +8,22 @@ Native Swift 6 + SwiftUI menu-bar agent. macOS 14+. Any Apple Silicon Mac
 
 ## Status
 
-**M1 — core sampling engine.** Topology, CPU (per core / per performance
-tier), memory (used / compressed / swap / pressure), thermal state + die
-temperatures (SMC → HID fallback), disk, battery/charging watts, top
-processes and self-overhead are sampled in-process. Popover UI lands in M2,
-Docker container attribution in M3, alerts in M4, main window in M5.
+**M2 — menu bar + popover.** The menu bar readout (`● CPU 38% · 61°`, neutral
+dot when healthy, orange/red when elevated/high) and the 360 pt popover
+(verdict line, four tiles with 5-minute sparklines, Top Consumers, battery
+strip) are live, plus right-click menu (Pause sampling, Pause alerts 1 hour,
+Settings, Quit) and Settings (menu bar display, live self-overhead, Copy
+diagnostics). Docker container attribution lands in M3, alerts in M4, main
+window in M5.
+
+Core sampling (from M1): topology, CPU per core/tier, memory pressure/swap,
+thermal state + SMC/HID die temperatures, disk, battery/charging watts, top
+processes, in-memory history and self-overhead — all in-process, no
+subprocesses.
+
+Measured on M5 Air: core sampling 0.42% of one core at 1 Hz / 0.08% at 5 s
+cadence, 11 MB footprint (probe); app 22 MB footprint idle with the popover
+closed.
 
 ## Build & run
 

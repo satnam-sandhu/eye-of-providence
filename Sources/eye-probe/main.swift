@@ -17,8 +17,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
         battery, top processes and self-overhead.
 
         --watch <seconds>  Sample repeatedly for N seconds and report this
-                           tool's own CPU and resident memory against the
-                           < 0.5% / < 60 MB budget.
+                           tool's own CPU and physical memory footprint against
+                           the < 0.5% / < 60 MB budget.
         --interval <ms>    Sampling interval for --watch (default 1000).
         --quiet            Do not print a line per watch tick.
 
@@ -58,7 +58,7 @@ func compactLine(_ snapshot: MetricsSnapshot) -> String {
         snapshot.memory.pressure.displayName
     )
     let temp = snapshot.thermal.temperature?.hottestDieC.map { String(format: "%.1f°C", $0) } ?? "—"
-    let selfCPU = snapshot.selfUsage.map { String(format: "self %.2f%% %.1f MB", $0.cpuPercent, Double($0.residentBytes) / 1_048_576.0) } ?? ""
+    let selfCPU = snapshot.selfUsage.map { String(format: "self %.2f%% %.1f MB", $0.cpuPercent, Double($0.footprintBytes) / 1_048_576.0) } ?? ""
     return "\(cpu) · \(mem) · \(temp) · \(selfCPU)"
 }
 
@@ -81,7 +81,7 @@ if watchSeconds > 0 {
         usleep(intervalMicroseconds)
         let snap = engine.takeSnapshot()
         samples += 1
-        peakResident = max(peakResident, snap.selfUsage?.residentBytes ?? 0)
+        peakResident = max(peakResident, snap.selfUsage?.footprintBytes ?? 0)
         last = snap
         if !jsonMode && !quiet {
             let seconds = Double(tick * intervalMilliseconds) / 1000.0
