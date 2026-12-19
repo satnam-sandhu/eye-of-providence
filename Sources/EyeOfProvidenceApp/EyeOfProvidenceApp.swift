@@ -83,12 +83,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                         section: section,
                         range: .constant(.fiveMinutes),
                         hoverDate: .constant(nil),
-                        scrollable: false
+                        scrollable: false,
+                        isStaticRender: true
                     )
                     .frame(width: 980, height: section == .overview ? 640 : 900, alignment: .topLeading)
                     .background(Color(nsColor: .windowBackgroundColor))
+                    .environment(\.colorScheme, .dark)
                     let renderer = ImageRenderer(content: content)
-                    renderer.scale = 1.5
+                    renderer.scale = 1.0
                     guard let image = renderer.nsImage,
                           let tiff = image.tiffRepresentation,
                           let bitmap = NSBitmapImageRep(data: tiff),

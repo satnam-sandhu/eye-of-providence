@@ -1,123 +1,270 @@
 # Eye of Providence
 
-A fast, lightweight activity monitor for Apple Silicon Macs that answers one
-question in two seconds: **why is this Mac hot or slow right now?**
+**A fast, lightweight activity monitor for Apple Silicon Macs that answers one question in two seconds: _why is this Mac hot or slow right now?_**
 
-Native Swift 6 + SwiftUI menu-bar agent. macOS 14+. Any Apple Silicon Mac
-(M1–M5 and later). No third-party runtime dependencies, no telemetry, no sudo.
+Native Swift 6 + SwiftUI menu-bar agent for macOS 14+. No Electron, no web views, no third-party runtime dependencies, no sudo, no telemetry. Built first for a fanless MacBook Air running a Docker Desktop stack (ClickHouse, Temporal, Postgres, migrations) — where Activity Monitor shows one anonymous "Virtual Machine" process and hides everything that actually matters.
 
-## Status
+<p>
+  <img src="docs/screenshots/popover-dark.png" width="300" alt="Menu bar popover — dark mode">
+  <img src="docs/screenshots/popover-light.png" width="300" alt="Menu bar popover — light mode">
+</p>
 
-**M5 — main window (v1 feature-complete).** Everything from M0–M4 plus a
-sidebar dashboard window (`Open Dashboard` at the bottom of the popover) with
-six sections:
+![Dashboard overview](docs/screenshots/dashboard-overview.png)
 
-- **Overview** — verdict banner, four tiles, recent events (24 h), top consumers.
-- **CPU** — total / heat-tier / load-average cards, 5 min–24 h charts with
-  hover crosshair, per-core bars grouped by cluster (reads tier names and core
-  counts from the kernel — e.g. "Super ×4" on M5), top consumers.
-- **Memory** — pressure / used / compressed / swap cards; charts for used,
-  swap, compressed and pressure state; top memory processes.
-- **Disk** — capacity bar, available / strict free / Docker image allocated
-  size cards, free-space and Docker-image charts.
-- **Network** — host throughput from 64-bit interface counters (`NET_RT_IFLIST2`),
-  download/upload charts, cumulative per-container network I/O.
-- **Power & Thermal** — thermal state, hottest CPU die (SMC → HID), battery,
-  charging watts, Low Power Mode, die-temperature / thermal-state /
-  charging-power charts, and a "heat contributors" list.
+![Dashboard CPU](docs/screenshots/dashboard-cpu.png)
 
-Range picker: `5m · 1h · 6h · 24h` (raw 1 s samples → 10 s rollups → 1 min
-rollups, all in memory). Window closes without stopping the menu bar agent.
+More screenshots: [Memory](docs/screenshots/dashboard-memory.png) · [Disk](docs/screenshots/dashboard-disk.png) · [Network](docs/screenshots/dashboard-network.png) · [Power & Thermal](docs/screenshots/dashboard-powerThermal.png)
 
-The menu bar readout (`● CPU 38% · 61°`, neutral dot when healthy, orange/red
-when elevated/high) and the 360 pt popover (verdict line, fallback alert
-banner, four tiles with 5-minute sparklines, Top Consumers with the Docker VM
-as one row and containers nested inline, footer with battery strip and
-Open Dashboard) are live.
+---
 
-- **Alerts** fire only for sustained states: CPU culprit (≥ 85% of heat-tier
-  cores for 5 min), thermal high (`serious`/`critical` or die ≥ 95 °C for
-  2 min), memory pressure (warning for 2 min, critical immediately), disk low
-  (< 10 GB or 10% free for 10 min, once per 24 h) and charging+warm (off by
-  default). 15 s escalation dwell, 60 s clear, per-rule cooldown, one
-  notification per 15 min, events kept 24 h in memory. If system notifications
-  are unavailable or not permitted, alerts fall back to an in-app banner and
-  an amber menu bar dot. Right-click → Pause alerts for 1 hour mutes them.
-- **Settings**: General (menu bar display, Efficiency/Responsive cadence, pause
-  in Low Power Mode, launch at login), Alerts (per-rule toggles, recent events,
-  send test alert), Docker (engine/socket status, show containers toggle),
-  About (live self-overhead, Copy diagnostics).
-- **Docker**: Engine HTTP API directly over the local Unix socket
-  (`~/.docker/run/docker.sock`, OrbStack/Colima/`/var/run` fallbacks). Engine
-  processes fold into one row; container children come from `/containers/json`
-  + per-container `stats?stream=true` streams that exist only while the popover
-  is open.
+## Why
 
-Not yet built (deliberately deferred): disk read/write throughput sampling,
-per-rail CPU/GPU power (macOS 27 blocks the public counters), GPU view,
-notification history on disk, persistence across launches.
+On Apple Silicon, Docker Desktop runs every container inside one Linux VM. When ClickHouse or a migration pegs the CPU, Activity Monitor shows `com.apple.Virtualization.VirtualMachine` at the top and nothing else. Existing open-source monitors are either **host-only** (Stats, AirStats, macmon, mactop) or **container-only** (Gantry, ContainerDesktop, Davit) — none fold the Docker VM, its containers, memory pressure, thermal state and battery charging into one glanceable, culprit-first view.
 
-Core sampling: topology, CPU per core/tier, memory pressure/swap, thermal
-state + SMC/HID die temperatures, disk (with Docker image allocated size),
-battery/charging watts, top processes, in-memory history and self-overhead —
-all in-process, no subprocesses.
+Eye of Providence does:
 
-Measured on M5 Air: core sampling 0.42% of one core at 1 Hz / 0.08% at 5 s
-cadence, 11 MB footprint (probe); app 22 MB footprint idle with the popover
-closed.
+- **Menu bar**: `● CPU 38% · 61°` — neutral grey dot when everything is calm, orange/red only when sustained conditions need attention. Fixed-width digits, no layout jitter.
+- **Popover**: one-sentence verdict, four tiles (CPU, Memory, Thermal, Disk) with 5-minute sparklines, **Top Consumers with the Docker Desktop VM as one row and containers nested inline**, battery/charging strip, and an **Open Dashboard** link.
+- **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
+- **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
+
+## Features (v0.1.0)
+
+### Menu bar & popover
+
+- Verdict line with deterministic templates: `All good · quiet for 5 min`, `Warm: clickhouse 280% for 6 min`, `Sluggish risk: memory pressure warning · swap 3.2 GB`, `Hot: 91° · Docker Desktop VM 412% · charging`, `Disk tight: 6 GB free · Docker image 38 GB`.
+- 2×2 tiles with state dot + word (never colour-only):
+  - **CPU** — total % (Activity Monitor normalized) + 1 m / 5 m averages; colour driven by sustained **heat-tier** saturation.
+  - **Memory** — OS pressure word (`Normal / Warning / Critical`), used of total, swap when present.
+  - **Thermal** — hottest CPU die sensor in °C + `thermalState` word + heat-tier load; gracefully shows `—` when no sensor answers.
+  - **Disk** — Finder-style free space, total, and Docker's virtual disk image size (allocated bytes, not the sparse apparent size).
+- **Top Consumers** ranked by 1-minute average CPU, grouped by app (helpers fold in, real app icons) with engine processes folded into a single **Docker Desktop VM** row. Containers (compose service names) are nested inside, expanded automatically when Docker is the top consumer, capped at 3 visible + `+N`. Quiet state (< 2% everywhere) collapses to one calm line.
+- Right-click menu: Pause sampling, Pause alerts for 1 hour, Settings…, Quit.
+
+### Docker attribution
+
+- Talks the **Docker Engine HTTP API directly over the user's Unix socket** — no `docker` CLI, no shelling out, no root. Socket discovery order: `$DOCKER_HOST` (unix only), `~/.docker/run/docker.sock`, `~/.orbstack/run/docker.sock`, `~/.colima/default/docker.sock`, `/var/run/docker.sock`.
+- `GET /containers/json` for the running list (compose service/project labels), then one `GET /containers/{id}/stats?stream=true` stream per container, **opened only while the popover is open** (cached values paint instantly on the next open).
+- Parses chunked transfer encoding + streaming JSON, CPU% with Docker's own formula, memory minus inactive file cache, network and block I/O, PIDs.
+- Host-side detection folds Docker Desktop / OrbStack / Colima / Rancher Desktop processes (and the generic `Virtualization.framework` VM when an engine is present) into one row, so it works even when the socket is unreachable.
+
+### Alerts
+
+| Rule | Fires when | Dwell | Cooldown | Default |
+|---|---|---|---|---|
+| CPU culprit | A group uses ≥ 85% of heat-tier core capacity | 5 min | 30 min, re-arms after clearing for 10 min | On |
+| Thermal high | `thermalState` serious/critical or hottest die ≥ 95 °C (100 °C fanned) | 2 min | 30 min | On |
+| Memory pressure | OS pressure `warning`, or `critical` immediately | 2 min / 0 | 30 min | On |
+| Disk low | < 10 GB or < 10 % free | 10 min | once per 24 h while still low | On |
+| Charging + warm | Charging and thermal ≥ fair or die ≥ 80 °C | 10 min | 60 min | Off |
+
+- At most **one notification every 15 minutes** across all rules; highest severity first.
+- Events are kept in memory for 24 h and shown in the popover fallback banner, Settings → Alerts, and the dashboard Overview.
+- Clicking a notification opens the popover.
+
+### Dashboard window
+
+- **Overview** — verdict banner, four tiles, recent events, top consumers.
+- **CPU** — total / heat-tier / load-average cards, total-CPU and heat-tier charts, **per-core bars grouped by performance cluster** (tier names and core counts come from the kernel), top consumers.
+- **Memory** — pressure / used / compressed / swap cards; charts for memory used, swap, compressed and pressure state; top memory processes.
+- **Disk** — capacity bar, available / strict-free / Docker-image cards, free-space and Docker-image charts.
+- **Network** — host download/upload from 64-bit interface counters, rate charts, cumulative per-container network I/O from the Docker stats stream.
+- **Power & Thermal** — thermal state, hottest CPU die (+ sensor source and count), battery, charging watts, adapter watts, Low Power Mode, die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list.
+
+### Settings
+
+- **General** — menu bar display (CPU + temp / CPU / temp / dot only), cadence (Efficiency 1 s open · 5 s hidden, or Responsive 0.5 s · 3 s), pause in Low Power Mode, launch at login.
+- **Alerts** — per-rule toggles, notification availability, recent events, **Send test alert**.
+- **Docker** — engine/status/socket/running containers, show containers inside the VM row toggle.
+- **About** — live self-overhead readout against the budget, **Copy diagnostics**.
+
+## Install
+
+Requirements: Apple Silicon Mac (M-series), macOS 14 Sonoma or later. Building from source needs Xcode 27 / Swift 6.4 (Xcode 16+ likely works; developed with Swift 6.4).
 
 ```bash
-scripts/probe.sh --docker     # includes live Docker containers + stats (needs Docker running)
+git clone <this repo> eye-of-providence
+cd eye-of-providence
+scripts/install.sh          # builds release, installs to /Applications, launches
+```
+
+Or manually:
+
+```bash
+scripts/build_app.sh        # → dist/Eye of Providence.app (ad-hoc signed)
+open "dist/Eye of Providence.app"
+```
+
+The build script ad-hoc signs the bundle (required for a menu bar item). On first launch macOS asks for notification permission — allow it for system alerts; if you decline, alerts still appear as an in-app banner and turn the menu bar dot amber.
+
+> A macOS menu bar can only hold so many items — if you don't see the `● CPU …` item, check the menu bar overflow / Bartender-style tools.
+
+## Usage
+
+- **Left-click** the `●` item to open the popover. **Right-click** for Pause sampling, Pause alerts for 1 hour, Settings and Quit.
+- The popover samples at 1 s while open and 5 s when only the menu bar is visible (Responsive: 0.5 s / 3 s). Sampling pauses while the display sleeps, and optionally in Low Power Mode.
+- **Open Dashboard** at the bottom of the popover opens the window; closing it leaves the menu bar agent running.
+- Verify notifications anytime with **Settings → Alerts → Send test alert**.
+
+## Privacy & footprint
+
+- **No telemetry, no network access.** The only socket the app talks to is the local Docker Engine Unix socket. No update checker.
+- **No disk writes** for history: 1 s samples (last 10 min), 10 s rollups (6 h) and 60 s rollups (24 h) live in fixed-size in-memory ring buffers (a couple of MB). History resets on quit.
+- **No sudo, no privileged helper, no kernel extension.**
+
+Measured on a MacBook Air M5 (16 GB, macOS 27.2.1):
+
+| Scenario | CPU (one core = 100%) | Physical memory footprint |
+|---|---|---|
+| Sampling engine, 1 Hz (`eye-probe --watch 10`) | 0.42% | 11.2 MB |
+| Sampling engine, 5 s cadence (`--watch 15 --interval 5000`) | 0.08% | 11.1 MB |
+| App idle, menu bar only | ~0.0% | 23 MB |
+| App with popover open (rendered preview) | — | ~66 MB |
+
+The self-imposed budget is **< 0.5% average CPU and < 60 MB footprint**; the live figure is shown in Settings → About. The popover-open footprint is currently the one number above target (see Roadmap).
+
+## How it works
+
+Everything is sampled in-process — no `top`, `ps`, `powermetrics`, `vm_stat` or `docker` subprocesses.
+
+| Data | Source |
+|---|---|
+| Chip topology & performance tiers | `sysctl hw.model`, `hw.nperflevels`, `hw.perflevelN.{name,physicalcpu,logicalcpu}` (never hardcoded: M5 reports `Super` + `Efficiency`, M1–M4 report `Performance` + `Efficiency`) |
+| CPU per core / per tier / heat tier | Mach `host_processor_info(PROCESSOR_CPU_LOAD_INFO)` tick deltas |
+| Load average | `getloadavg` |
+| Memory used / compressed / cached / swap / pressure | `host_statistics64(HOST_VM_INFO64)`, `sysctl vm.swapusage`, `sysctl kern.memorystatus_vm_pressure_level` |
+| Thermal state | `ProcessInfo.thermalState` + `com.apple.system.thermalpressurelevel` |
+| CPU die temperature | Provider chain: curated AppleSMC `flt ` die keys per chip family + key enumeration → `IOHIDEventSystemClient` temperature services → `thermalState` only (`—`) |
+| Battery, charging watts, adapter | `IOPowerSources` + `AppleSmartBattery` registry (hidden automatically on desktops) |
+| Disk capacity & Docker image | `statfs` every tick; Finder-style available capacity and Docker's `Docker.raw` allocated size refreshed on popover open / every 60 s |
+| Host processes | `proc_listallpids`, `proc_pid_rusage` (mach timebase converted), `proc_name`, `proc_pidpath`; icons via `NSWorkspace` |
+| Network | `sysctl NET_RT_IFLIST2` 64-bit interface counters |
+| Docker containers | Docker Engine HTTP API over the local Unix socket (chunked streaming stats) |
+| Self-overhead | `getrusage` + `proc_pid_rusage` physical footprint |
+
+Private/undocumented interfaces (`AppleSMC`, `IOHIDEventSystemClient`, later IOReport) live in one tiny C target (`CPrivateSensors`) and are resolved at runtime with `dlopen`/`dlsym`, so a missing symbol on a future macOS can never stop the app from launching — the sensor simply reports `—`.
+
+### Portability across Apple Silicon
+
+Designed for any M-series Mac (M1–M5+, Air/Pro/mini/Studio/Mac Pro, fanless or fanned, 8–512 GB, with or without battery):
+
+- Topology is read from the kernel (`hw.perflevel*`); tier 0 is treated as the heat tier.
+- Every sensor value is optional and missing dependent UI hides itself (no battery strip on desktops, `—` when no temperature sensor answers).
+- Thermal thresholds come in fanless and fanned profiles.
+- `eye-probe` prints a full capability report on any Mac so portability can be checked in one command.
+
+Verified so far on a MacBook Air M5 (macOS 27.2.1). M1 and other chips rely on the runtime provider chain; run `scripts/probe.sh` and share the report if something looks off.
+
+## Architecture
+
+```
+Sources/
+  CPrivateSensors/           C shim: AppleSMC read-only client, IOHID temperature services,
+                             thermal pressure (dlopen/dlsym + IOKit)
+  EyeOfProvidenceCore/       No AppKit/SwiftUI imports — headless & unit-testable
+    Topology/                sysctl discovery, performance tiers
+    Sensors/                 CPU, memory, thermal, disk, battery, network samplers
+    SensorKit/               SMC → HID temperature provider chain, SMC codec
+    Processes/               libproc process sampling, self-overhead tracker
+    Docker/                  socket locator, HTTP/1.1 over Unix socket, chunked decoder,
+                             streaming JSON extractor, stats parser, process matcher
+    History/                 ring buffers, 10 s / 60 s rollups, chart range queries
+    Verdict/                 status thresholds + dwell/hysteresis, culprit tracker,
+                             verdict templates, formatters
+    Alerts/                  five alert rules, cooldowns, global rate limit, event log
+    Diagnostics/             eye-probe report types, Docker probe
+  EyeOfProvidenceApp/        Menu bar agent (NSStatusItem + NSPopover), SwiftUI views,
+                             DockerService, NotificationService, settings & dashboard windows
+  eye-probe/                 Diagnostics CLI
+Tests/EyeOfProvidenceCoreTests/   106 Swift Testing tests in 24 suites
+scripts/
+  build_app.sh               swift build → .app bundle → ad-hoc codesign
+  install.sh                 build, install into /Applications, launch
+  probe.sh                   swift run -c release eye-probe
+```
+
+## Development
+
+```bash
+swift test                                   # 106 tests
+scripts/build_app.sh [debug|release]
+scripts/install.sh [--no-open]
+
+scripts/probe.sh                             # live sample + topology + sensor diagnostics
+scripts/probe.sh --json                      # machine-readable (archive/diff across Macs)
+scripts/probe.sh --docker                    # + Docker containers & stats (~2.5 s)
+scripts/probe.sh --watch 15 --interval 5000 --quiet   # self-overhead at menu-bar cadence
 ```
 
 Development hooks (environment variables when launching the app binary):
 
 - `EOP_AUTO_OPEN_POPOVER=1` — open the popover shortly after launch.
-- `EOP_RENDER_POPOVER=/path/prefix` — sample for a few seconds, render the
-  popover off-screen to `<prefix>-light.png` / `<prefix>-dark.png`, exit.
-  Add `EOP_RENDER_ALERT=1` to include the fallback alert banner.
-- `EOP_RENDER_DASHBOARD=/path/prefix` — render every dashboard section
-  off-screen to `<prefix>-<section>.png`, exit.
-- `EOP_ALERT_FAST=1` — shorten alert dwells/cooldowns for smoke tests.
+- `EOP_RENDER_POPOVER=/path/prefix` — sample for a few seconds and render the popover off-screen to `<prefix>-light.png` / `<prefix>-dark.png`, then exit. Add `EOP_RENDER_ALERT=1` to include the fallback alert banner.
+- `EOP_RENDER_DASHBOARD=/path/prefix` — render every dashboard section off-screen, then exit. (These produce the screenshots above.)
+- `EOP_ALERT_FAST=1` — shorten alert dwells/cooldowns for smoke tests (e.g. with `yes > /dev/null` workers).
 - `EOP_DEBUG_LOG=1` — log alert delivery decisions to stderr (`EOP_ALERT …`).
+- `EOP_PROFILE=1` — print per-sampler timings to stderr.
 
-## Build & run
+## Roadmap
 
-```bash
-scripts/build_app.sh            # release build → dist/Eye of Providence.app (ad-hoc signed)
-open "dist/Eye of Providence.app"
+### v0.2 — fidelity & polish
 
-scripts/probe.sh                # one live sample + sensor diagnostics for this Mac
-scripts/probe.sh --json
-scripts/probe.sh --watch 15 --interval 5000 --quiet   # self-overhead at menu-bar cadence
+- [ ] **Disk I/O throughput** — host read/write rates chart in the Disk section; per-process disk bytes from `proc_pid_rusage`.
+- [ ] **Fans & fanless profile detection** — read SMC `FNum` / `F*Ac` to detect fanless Macs and switch thermal thresholds automatically; show fan RPM and a cooling strip only on machines that have fans.
+- [ ] **GPU** — utilization, temperature and (where available) power via `IOAccelerator` / IOReport fallbacks; add GPU to heat contributors.
+- [ ] **Per-rail power where the OS allows it** — CPU/GPU/ANE watts via SMC / AppleCLPC with the same provider-chain discipline; never fabricate numbers when macOS blocks counters.
+- [ ] **Threshold calibration** — collect real die-temperature traces across chips and make the thermal thresholds adaptive to fanless vs fanned profiles; expose an advanced override.
+- [ ] **Popover memory footprint < 60 MB** — trim the popover-open footprint by simplifying off-screen views and avoiding eager framework loading; add a regression budget check.
+- [ ] **Onboarding** — first-run explainer for notification permission + fallback behavior, and a menu-bar item visibility hint.
+- [ ] **Dashboard deep-links** — clicking a popover tile opens the dashboard on that section.
+- [ ] **Menu bar sparkline** option (mini 30 s trend in the status item).
 
-swift test                      # core unit tests
-```
+### v0.3 — history & insight
 
-Requirements: Xcode 27 / Swift 6.4, macOS 14+ on Apple Silicon.
+- [ ] **Optional SQLite persistence** — keep 7–30 days of rollups + events (off by default, ~1 MB/day) for "what pegged the CPU at 2 pm yesterday?"; chart range picker gains `7d`.
+- [ ] **Process explorer** — searchable/sortable process table with per-app grouping, 1 m / 5 m averages and per-process disk I/O; keep it inside CPU/Memory or as an optional section.
+- [ ] **Safe actions from culprits** — opt-in "Quit app" / "Stop container" / "Pause container" with confirmation (never default; monitor-first philosophy).
+- [ ] **Session reports** — export a thermal/CPU/memory summary for a time window (useful for "why did my battery drain during that test run?").
+- [ ] **Smarter culprit grouping** — pinned process groups (e.g. a compose project, an editor + language servers, a browser) so the verdict can say "Helix stack: 380% for 6 min".
 
-## What v1 will do
+### v0.4 — more engines & integrations
 
-- **Menu bar**: `● CPU 38% · 61°` — neutral dot when healthy, amber/red when not.
-- **Popover**: one-sentence verdict, four tiles (CPU, Memory, Thermal, Disk)
-  with 5-minute sparklines, Top Consumers with the Docker VM as one row and
-  containers nested inline, battery strip.
-- **Docker**: Docker Engine API over the user's Unix socket; container stats
-  streamed only while the popover is open; compose service names.
-- **Alerts**: CPU culprit, thermal high, memory pressure, disk low.
+- [ ] **Other container runtimes** — OrbStack, Colima, Rancher Desktop, and Apple's `container` runtime: adapters for container lists/stats behind the existing Docker models (socket discovery already covers OrbStack/Colima).
+- [ ] **Widgets (WidgetKit)** — CPU/memory/thermal/verdict widgets fed by a sandboxed snapshot written by the app.
+- [ ] **Shortcuts / App Intents / MCP** — expose "what's hot right now?" to scripts and coding agents over a local read-only interface.
+- [ ] **Multi-Mac verification** — a documented probe matrix for M1–M5 (Pro/Max/Ultra, mini/Studio/Mac Pro) with fixture-based tests for each chip family.
+- [ ] **Localization** — start with the UI strings extracted for translation.
 
-See `THIRD_PARTY_NOTICES.md` for open-source references.
+### v1.0 — distribution
 
-## Layout
+- [ ] Developer ID signing + notarization, opt-in Sparkle updates, GitHub Releases with a universal Apple Silicon `.dmg`/`.zip`.
+- [ ] Homebrew cask.
+- [ ] CI on macOS runners: `swift test`, app build, and off-screen UI render snapshots as artifacts.
+- [ ] UI snapshots + VoiceOver/accessibility audit; more fixture tests.
 
-```
-Sources/
-  CPrivateSensors/         C shim: runtime lookup of private sensor APIs
-  EyeOfProvidenceCore/     topology, samplers, sensors, Docker client,
-                           history ring buffers, verdict engine (no UI imports)
-  EyeOfProvidenceApp/      menu bar agent, popover, settings
-  eye-probe/               diagnostics CLI
-Tests/EyeOfProvidenceCoreTests/
-scripts/build_app.sh       bundle + ad-hoc sign → dist/
-scripts/probe.sh
-```
+### Non-goals
+
+- No cloud dashboard, account, analytics or telemetry; no remote/SSH fleet management.
+- No privileged helper, kernel extension, sudo requirement, or fan control.
+- No Electron/WebView; no "AI" fluff; the monitor must never be the thing heating the Mac.
+- Process/container actions only ever opt-in, never automatic.
+
+## Known limitations
+
+- **Private APIs can drift.** macOS 27 already froze the public IOReport energy channels (which is why v0.1 does not show per-rail CPU/GPU watts). Every private read goes through runtime lookup and optional values.
+- **History is in memory** — quitting resets charts and events; long history arrives with v0.3's optional SQLite log.
+- **Popover-open footprint is ~66 MB**, above the 60 MB target (idle is ~23 MB).
+- **Ad-hoc signed.** Built locally it runs fine; a copy downloaded from the internet needs right-click → Open (until v1.0 notarization). "Launch at login" may refuse an app running from `dist/`; install to `/Applications` first.
+- **Thermal thresholds are first-pass values** (80/95 °C fanless, 90/100 °C fanned) calibrated against one M5 Air; expect tuning on other chips.
+- **No disk I/O throughput yet**, and network per-process is intentionally out of scope (would need private APIs).
+- **Only verified on MacBook Air M5 / macOS 27.2.1** so far; M1 probe run pending.
+
+## Contributing
+
+Issues and PRs are welcome — especially `eye-probe --json` reports from other Apple Silicon Macs (M1–M4, Pro/Max/Ultra, desktops), sensor-provider fixes for new macOS releases, and roadmap items. Run `swift test` before opening a PR; keep `EyeOfProvidenceCore` free of AppKit/SwiftUI imports.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+Sensor-access knowledge and per-chip SMC key families were informed by the MIT-licensed open-source projects listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (Stats, macmon, mactop, swift-soc-metrics, siliconscope, Gantry). No code from them is linked or vendored.

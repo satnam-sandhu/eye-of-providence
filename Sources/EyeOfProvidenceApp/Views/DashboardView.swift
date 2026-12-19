@@ -75,6 +75,9 @@ struct DashboardDetail: View {
     @Binding var range: ChartRange
     @Binding var hoverDate: Date?
     var scrollable: Bool = true
+    /// Replaces the AppKit segmented picker with a static SwiftUI copy so
+    /// off-screen renders (ImageRenderer) look the same as the real window.
+    var isStaticRender: Bool = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -104,14 +107,35 @@ struct DashboardDetail: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("Range", selection: $range) {
-                ForEach(ChartRange.allCases) { item in
-                    Text(item.title).tag(item)
+            if isStaticRender {
+                HStack(spacing: 3) {
+                    ForEach(ChartRange.allCases) { item in
+                        Text(item.title)
+                            .font(.system(size: 11, weight: item == range ? .semibold : .regular))
+                            .foregroundStyle(item == range ? Color.primary : Color.secondary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .fill(item == range ? Color.primary.opacity(0.12) : Color.clear)
+                            )
+                    }
                 }
+                .padding(2)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.primary.opacity(0.06))
+                )
+            } else {
+                Picker("Range", selection: $range) {
+                    ForEach(ChartRange.allCases) { item in
+                        Text(item.title).tag(item)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 230)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 230)
         }
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
