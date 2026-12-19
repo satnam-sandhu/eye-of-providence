@@ -10,32 +10,158 @@ struct SettingsView: View {
         TabView {
             generalTab
                 .tabItem { Label("General", systemImage: "gearshape") }
+            alertsTab
+                .tabItem { Label("Alerts", systemImage: "bell") }
+            dockerTab
+                .tabItem { Label("Docker", systemImage: "shippingbox") }
             aboutTab
                 .tabItem { Label("About", systemImage: "info.circle") }
         }
-        .frame(width: 440, height: 250)
+        .frame(width: 480, height: 450)
     }
+
+    // MARK: - General
 
     private var generalTab: some View {
         Form {
-            Section {
-                Picker("Menu bar shows:", selection: $model.menuBarDisplay) {
+            Section("Menu bar") {
+                Picker("Show:", selection: $model.menuBarDisplay) {
                     ForEach(MonitorModel.MenuBarDisplay.allCases) { display in
                         Text(display.title).tag(display)
                     }
                 }
                 .pickerStyle(.menu)
             }
+            Section("Sampling") {
+                Picker("Cadence:", selection: $model.cadence) {
+                    ForEach(MonitorModel.SamplingCadence.allCases) { cadence in
+                        Text(cadence.title).tag(cadence)
+                    }
+                }
+                .pickerStyle(.menu)
+                Toggle("Pause sampling in Low Power Mode", isOn: $model.lowPowerModePauseEnabled)
+                Text("Efficiency samples at 1 s while the popover is open and every 5 s otherwise (Responsive: 0.5 s / 3 s). Sampling pauses while the display sleeps.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Section("Startup") {
+                Toggle(
+                    "Launch at login",
+                    isOn: Binding(
+                        get: { model.launchAtLoginEnabled },
+                        set: { model.setLaunchAtLogin($0) }
+                    )
+                )
+                if let error = model.launchAtLoginError {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.vertical, 4)
+    }
+
+    // MARK: - Alerts
+
+    private var alertsTab: some View {
+        Form {
+            Section("Notify me when") {
+                ForEach(AlertRule.allCases) { rule in
+                    Toggle(isOn: alertBinding(rule)) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(rule.title)
+                                .font(.system(size: 13))
+                            Text(rule.summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
             Section {
-                Text("Sampling runs at 1 s while the popover is open and every 5 s when only the menu bar is visible. It pauses while the display sleeps.")
-                    .font(.callout)
+                HStack(alignment: .top) {
+                    Text(
+                        model.notificationsAuthorized
+                            ? "System notifications are enabled. At most one alert every 15 minutes."
+                            : "System notifications are not available (permission not granted or not running as an app bundle). Alerts appear as an in-app banner and turn the menu bar dot amber."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Send test alert") {
+                        model.sendTestAlert()
+                    }
+                }
+                if model.events.isEmpty {
+                    Text("No alerts yet. They fire only for sustained conditions.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(model.events.prefix(4)) { event in
+                        EventRow(event: event, clock: model.clockString(forUptime: event.firedAt), clearedClock: event.clearedAt.map { model.clockString(forUptime: $0) })
+                    }
+                }
+            } header: {
+                Text("Recent alerts (in memory · 24 h)")
+            }
+        }
+        .formStyle(.grouped)
+        .padding(.vertical, 4)
+    }
+
+    private func alertBinding(_ rule: AlertRule) -> Binding<Bool> {
+        Binding(
+            get: { model.alerts.isEnabled(rule) },
+            set: { newValue in
+                var updated = model.alerts
+                updated.setEnabled(rule, newValue)
+                model.alerts = updated
+            }
+        )
+    }
+
+    // MARK: - Docker
+
+    private var dockerTab: some View {
+        Form {
+            Section("Engine") {
+                LabeledContent("Status") {
+                    Text(model.dockerAvailable ? "Connected" : "Not detected")
+                }
+                LabeledContent("Engine") {
+                    Text(model.dockerEngineLabel)
+                }
+                LabeledContent("Socket") {
+                    Text(model.dockerSocketPath ?? "—")
+                        .font(.system(size: 11, design: .monospaced))
+                        .textSelection(.enabled)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                LabeledContent("Running containers") {
+                    Text("\(model.dockerContainerCount)")
+                        .monospacedDigit()
+                }
+            }
+            Section("Containers") {
+                Toggle("Show containers inside the Docker VM row", isOn: $model.showDockerContainers)
+                Text("Per-container stats stream only while the popover is open. With this off, Docker processes still fold into one row using host data only.")
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .formStyle(.grouped)
-        .padding(.vertical, 8)
+        .padding(.vertical, 4)
     }
+
+    // MARK: - About
 
     private var aboutTab: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -46,7 +172,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Eye of Providence")
                         .font(.headline)
-                    Text("Version \(Self.version) · milestone M2")
+                    Text("Version \(Self.version) · milestone M4")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -100,5 +226,28 @@ struct SettingsView: View {
 
     private static var version: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "0.1.0"
+    }
+}
+
+private struct EventRow: View {
+    let event: AlertEvent
+    let clock: String
+    let clearedClock: String?
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text(clock)
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+                .frame(width: 46, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(event.title)
+                    .font(.system(size: 12, weight: .medium))
+                Text(clearedClock.map { "cleared \($0)" } ?? "ongoing")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
     }
 }

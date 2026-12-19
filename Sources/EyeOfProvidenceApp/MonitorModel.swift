@@ -1,10 +1,12 @@
 import AppKit
 import Combine
 import EyeOfProvidenceCore
+import ServiceManagement
 import SwiftUI
 
 /// App-side state owner. Runs the sampler engine on the main run loop (each
-/// tick costs ~5 ms), publishes popover state, and drives the menu bar label.
+/// tick costs a few milliseconds), publishes popover state, evaluates alerts
+/// and drives the menu bar label.
 @MainActor
 final class MonitorModel: ObservableObject {
     enum MenuBarDisplay: String, CaseIterable, Identifiable {
@@ -25,12 +27,38 @@ final class MonitorModel: ObservableObject {
         }
     }
 
+    enum SamplingCadence: String, CaseIterable, Identifiable {
+        case efficiency
+        case responsive
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .efficiency: return "Efficiency (recommended)"
+            case .responsive: return "Responsive"
+            }
+        }
+
+        /// Menu-bar-only cadence.
+        var hiddenInterval: TimeInterval {
+            self == .efficiency ? 5.0 : 3.0
+        }
+
+        /// Popover-open cadence.
+        var visibleInterval: TimeInterval {
+            self == .efficiency ? 1.0 : 0.5
+        }
+    }
+
     struct Sparklines: Equatable {
         var cpu: [Double] = []
         var memoryUsedGiB: [Double] = []
         var thermalC: [Double] = []
         var diskFreeGB: [Double] = []
     }
+
+    // MARK: - Published state
 
     @Published private(set) var snapshot: MetricsSnapshot?
     @Published private(set) var statuses: StatusSet = .allNormal
@@ -39,6 +67,18 @@ final class MonitorModel: ObservableObject {
     @Published private(set) var sparklines = Sparklines()
     @Published private(set) var paused = false
     @Published private(set) var alertsMutedUntil: Date?
+    @Published private(set) var events: [AlertEvent] = []
+    /// Fallback alert shown in the popover when a system notification could not be delivered.
+    @Published private(set) var bannerAlert: AlertNotification?
+    @Published private(set) var isLowPowerMode = false
+    @Published private(set) var launchAtLoginEnabled = false
+    @Published private(set) var launchAtLoginError: String?
+    @Published private(set) var notificationsAuthorized = false
+    @Published private(set) var dockerAvailable = false
+    @Published private(set) var dockerEngineLabel = "Docker Desktop VM"
+    @Published private(set) var dockerSocketPath: String?
+    @Published private(set) var dockerContainerCount = 0
+
     @Published var menuBarDisplay: MenuBarDisplay {
         didSet {
             guard oldValue != menuBarDisplay else { return }
@@ -47,16 +87,65 @@ final class MonitorModel: ObservableObject {
         }
     }
 
+    @Published var cadence: SamplingCadence {
+        didSet {
+            guard oldValue != cadence else { return }
+            defaults.set(cadence.rawValue, forKey: Self.cadenceKey)
+            rescheduleTimer()
+        }
+    }
+
+    @Published var alerts: AlertConfiguration {
+        didSet {
+            guard oldValue != alerts else { return }
+            persistAlerts()
+            alertEngine.configuration = alerts
+        }
+    }
+
+    @Published var lowPowerModePauseEnabled: Bool {
+        didSet {
+            guard oldValue != lowPowerModePauseEnabled else { return }
+            defaults.set(lowPowerModePauseEnabled, forKey: Self.lowPowerKey)
+            updateLowPowerMode()
+        }
+    }
+
+    @Published var showDockerContainers: Bool {
+        didSet {
+            guard oldValue != showDockerContainers else { return }
+            defaults.set(showDockerContainers, forKey: Self.showDockerKey)
+            if !showDockerContainers {
+                docker.stop()
+            } else if popoverVisible {
+                docker.start()
+            }
+            refreshDockerChildren()
+        }
+    }
+
     /// Called whenever the menu bar item should update.
     var onMenuBarUpdate: ((_ title: String, _ level: StatusLevel, _ display: MenuBarDisplay) -> Void)?
     /// Called when the popover gear button is pressed.
     var onOpenSettings: (() -> Void)?
+    /// Called when a delivered notification is clicked.
+    var onOpenPopover: (() -> Void)?
+
+    // MARK: - Keys
 
     private static let menuBarDisplayKey = "menuBarDisplay"
+    private static let cadenceKey = "cadence"
+    private static let lowPowerKey = "lowPowerModePauseEnabled"
+    private static let showDockerKey = "showDockerContainers"
+    private static let alertKeyPrefix = "alert."
+
+    // MARK: - Dependencies
 
     private let defaults: UserDefaults
     private let engine: SamplerEngine
     private let docker = DockerService()
+    private let alertEngine: AlertEngine
+    private let notifications = NotificationService.shared
     private let statusEngine = StatusEngine()
     private let verdictBuilder = VerdictBuilder()
     private let tracker = CulpritTracker()
@@ -69,23 +158,51 @@ final class MonitorModel: ObservableObject {
     private var lastTopCulprit: RankedCulprit?
     private var lastRanked: [RankedCulprit] = []
     private var sensorDiagnostics: SensorDiagnostics?
+    private var bannerAlertExpiresAt: TimeInterval = 0
+    private var observers: [NSObjectProtocol] = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        let saved = defaults.string(forKey: Self.menuBarDisplayKey) ?? ""
-        self.menuBarDisplay = MenuBarDisplay(rawValue: saved) ?? .cpuAndTemperature
+        let savedDisplay = defaults.string(forKey: Self.menuBarDisplayKey) ?? ""
+        self.menuBarDisplay = MenuBarDisplay(rawValue: savedDisplay) ?? .cpuAndTemperature
+        self.cadence = SamplingCadence(rawValue: defaults.string(forKey: Self.cadenceKey) ?? "") ?? .efficiency
+        let loadedAlerts = Self.loadAlerts(from: defaults)
+        self.alerts = loadedAlerts
+        self.lowPowerModePauseEnabled = defaults.object(forKey: Self.lowPowerKey) as? Bool ?? true
+        self.showDockerContainers = defaults.object(forKey: Self.showDockerKey) as? Bool ?? true
+        self.alertEngine = AlertEngine(configuration: loadedAlerts, timings: Self.loadAlertTimings())
         self.engine = SamplerEngine()
         self.lastSlowRefresh = ProcessInfo.processInfo.systemUptime
-        self.docker.onUpdate = { [weak self] in
-            self?.refreshDockerChildren()
-        }
+        self.isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
+        self.launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
+
+        self.docker.onUpdate = { [weak self] in self?.refreshDockerChildren() }
+        syncDockerState()
         observeSleepWake()
+        observePowerState()
+        notifications.onTap = { [weak self] in self?.onOpenPopover?() }
+        Task { @MainActor [weak self] in
+            await NotificationService.shared.configure()
+            self?.notificationsAuthorized = NotificationService.shared.canDeliver
+        }
         startInitialSample()
     }
+
+    // MARK: - Derived flags
 
     var alertsMuted: Bool {
         guard let until = alertsMutedUntil else { return false }
         return until > Date()
+    }
+
+    /// True while sampling is paused because Low Power Mode is on and the
+    /// user left that behaviour enabled.
+    var lowPowerPaused: Bool {
+        lowPowerModePauseEnabled && isLowPowerMode
+    }
+
+    var effectivelyPaused: Bool {
+        paused || lowPowerPaused
     }
 
     // MARK: - Lifecycle
@@ -93,8 +210,8 @@ final class MonitorModel: ObservableObject {
     private func startInitialSample() {
         Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(450))
-            guard let self, !self.paused, !self.sleeping else { return }
-            self.sampleNow(includeProcesses: self.popoverVisible)
+            guard let self, !self.effectivelyPaused, !self.sleeping else { return }
+            self.sampleNow(includeProcesses: true)
             self.rescheduleTimer()
         }
     }
@@ -103,35 +220,31 @@ final class MonitorModel: ObservableObject {
         guard popoverVisible != visible else { return }
         popoverVisible = visible
         if visible {
-            // Expensive disk fields (Finder-style available capacity, Docker
-            // image size) refresh when the popover opens, not every tick.
+            // Expensive disk fields refresh when the popover opens, not every tick.
             engine.refreshSlowFields()
             lastSlowRefresh = ProcessInfo.processInfo.systemUptime
             // Container list + stats streams start only while the popover is open.
-            docker.start()
-            if !paused, !sleeping {
+            if showDockerContainers { docker.start() }
+            if !effectivelyPaused, !sleeping {
                 sampleNow(includeProcesses: true)
                 rescheduleTimer()
             }
         } else {
-            docker.stop()
-            if !paused, !sleeping {
-                rescheduleTimer()
-            }
+            if showDockerContainers { docker.stop() }
+            rescheduleTimer()
         }
     }
 
     func togglePause() {
         paused.toggle()
         if paused {
-            timer?.invalidate()
-            timer = nil
-        } else {
+            stopTimer()
+        } else if !lowPowerPaused, !sleeping {
             if popoverVisible {
                 engine.refreshSlowFields()
                 lastSlowRefresh = ProcessInfo.processInfo.systemUptime
             }
-            sampleNow(includeProcesses: popoverVisible)
+            sampleNow(includeProcesses: true)
             rescheduleTimer()
         }
     }
@@ -142,6 +255,20 @@ final class MonitorModel: ObservableObject {
         } else {
             alertsMutedUntil = Date().addingTimeInterval(3600)
         }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        launchAtLoginError = nil
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            launchAtLoginError = error.localizedDescription
+        }
+        launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
     }
 
     private func observeSleepWake() {
@@ -166,26 +293,51 @@ final class MonitorModel: ObservableObject {
         }
     }
 
+    private func observePowerState() {
+        let token = NotificationCenter.default.addObserver(
+            forName: .NSProcessInfoPowerStateDidChange,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.updateLowPowerMode() }
+        }
+        observers.append(token)
+    }
+
+    private func updateLowPowerMode() {
+        let newValue = ProcessInfo.processInfo.isLowPowerModeEnabled
+        guard newValue != isLowPowerMode else { return }
+        isLowPowerMode = newValue
+        if newValue && lowPowerModePauseEnabled {
+            stopTimer()
+        } else if !newValue && !effectivelyPaused && !sleeping {
+            sampleNow(includeProcesses: true)
+            rescheduleTimer()
+        }
+    }
+
     private func setSleeping(_ value: Bool) {
         guard sleeping != value else { return }
         sleeping = value
         if value {
-            timer?.invalidate()
-            timer = nil
-        } else {
-            sampleNow(includeProcesses: popoverVisible)
+            stopTimer()
+        } else if !effectivelyPaused {
+            sampleNow(includeProcesses: true)
             rescheduleTimer()
         }
     }
 
     // MARK: - Sampling
 
-    private func rescheduleTimer() {
+    private func stopTimer() {
         timer?.invalidate()
         timer = nil
-        guard !paused, !sleeping else { return }
-        // 1 Hz while the popover is open, 5 s when only the menu bar is visible.
-        let interval: TimeInterval = popoverVisible ? 1.0 : 5.0
+    }
+
+    private func rescheduleTimer() {
+        stopTimer()
+        guard !effectivelyPaused, !sleeping else { return }
+        let interval = popoverVisible ? cadence.visibleInterval : cadence.hiddenInterval
         let newTimer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.handleTimerFire()
@@ -197,14 +349,16 @@ final class MonitorModel: ObservableObject {
     }
 
     private func handleTimerFire() {
-        sampleNow(includeProcesses: popoverVisible)
+        // Processes are sampled even while the popover is closed (at the slower
+        // menu-bar cadence) so culprit alerts fire while you are working.
+        sampleNow(includeProcesses: true)
     }
 
     private func sampleNow(includeProcesses: Bool) {
         let uptimeBefore = ProcessInfo.processInfo.systemUptime
         if uptimeBefore - lastSlowRefresh >= 60 {
             engine.refreshSlowFields()
-            docker.refreshIfUnavailable()
+            if showDockerContainers { docker.refreshIfUnavailable() }
             lastSlowRefresh = uptimeBefore
         }
         if includeProcesses {
@@ -239,6 +393,22 @@ final class MonitorModel: ObservableObject {
             topCulprit: lastTopCulprit
         )
 
+        // Alerts: evaluated on every tick (also while the popover is closed).
+        if let alert = alertEngine.step(
+            at: now,
+            snapshot: snap,
+            topCulprit: lastTopCulprit,
+            heatTierCapacityPercent: engine.topology.heatTierCapacityPercent,
+            isFanless: true,
+            muted: alertsMuted
+        ) {
+            handleAlert(alert, at: now)
+        }
+        events = alertEngine.recentEvents(limit: 8)
+        if bannerAlert != nil, now >= bannerAlertExpiresAt {
+            bannerAlert = nil
+        }
+
         let cpuValues = engine.history.cpuTotal
             .fineValues(lastSeconds: 300, endingAt: now).map(\.value)
         let memoryValues = engine.history.memoryUsed
@@ -261,15 +431,80 @@ final class MonitorModel: ObservableObject {
         publishMenuBar()
     }
 
+    // MARK: - Alerts
+
+    private func handleAlert(_ alert: AlertNotification, at uptime: TimeInterval) {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let delivered = await self.notifications.deliver(alert)
+            self.notificationsAuthorized = self.notifications.canDeliver
+            if delivered {
+                self.bannerAlert = nil
+            } else {
+                // Fallback path: amber menu bar dot + in-app banner for 10 minutes.
+                self.bannerAlert = alert
+                self.bannerAlertExpiresAt = uptime + 600
+                self.publishMenuBar()
+            }
+            if ProcessInfo.processInfo.environment["EOP_DEBUG_LOG"] == "1" {
+                let line = "EOP_ALERT rule=\(alert.rule.rawValue) delivered=\(delivered) title=\(alert.title)\n"
+                FileHandle.standardError.write(Data(line.utf8))
+            }
+        }
+    }
+
+    /// QA hook: `EOP_ALERT_FAST=1` shortens dwells and cooldowns so the alert
+    /// path can be exercised in seconds instead of minutes.
+    private static func loadAlertTimings() -> AlertTimings {
+        var timings = AlertTimings()
+        guard ProcessInfo.processInfo.environment["EOP_ALERT_FAST"] == "1" else { return timings }
+        timings.cpuDwell = 5
+        timings.thermalDwell = 5
+        timings.memoryWarningDwell = 4
+        timings.diskDwell = 5
+        timings.chargingWarmDwell = 5
+        timings.cpuCooldown = 30
+        timings.thermalCooldown = 30
+        timings.memoryCooldown = 30
+        timings.diskCooldown = 300
+        timings.chargingWarmCooldown = 30
+        timings.globalRateLimit = 8
+        timings.cpuRearmAfterClear = 5
+        return timings
+    }
+
+    func dismissAlertBanner() {
+        bannerAlert = nil
+        publishMenuBar()
+    }
+
+    /// Sends a harmless notification through the same path real alerts use,
+    /// so the user can verify delivery (or the fallback banner).
+    func sendTestAlert() {
+        let now = snapshot?.uptime ?? ProcessInfo.processInfo.systemUptime
+        let alert = AlertNotification(
+            id: "test-\(Int(now))",
+            rule: .thermalHigh,
+            title: "Test alert",
+            body: "This is how Eye of Providence will tap you on the shoulder. No action needed.",
+            level: .elevated,
+            firedAt: now
+        )
+        handleAlert(alert, at: now)
+    }
+
+    // MARK: - Docker grouping
+
     /// Rebuilds the visible culprit rows, attaching container children to the
     /// Docker VM group from the latest Docker stats. Called after each process
     /// sample and whenever Docker delivers a container update.
     private func refreshDockerChildren() {
+        syncDockerState()
         guard !lastRanked.isEmpty else {
             culprits = []
             return
         }
-        let children = docker.culpritChildren()
+        let children = showDockerContainers ? docker.culpritChildren() : []
         let enriched = lastRanked.map { item -> RankedCulprit in
             guard item.id == DockerProcessMatcher.groupID else { return item }
             return RankedCulprit(
@@ -285,6 +520,13 @@ final class MonitorModel: ObservableObject {
         }
         culprits = Array(enriched.prefix(4))
         lastTopCulprit = enriched.first
+    }
+
+    private func syncDockerState() {
+        dockerAvailable = docker.available
+        dockerEngineLabel = docker.engineLabel
+        dockerSocketPath = docker.socketPath
+        dockerContainerCount = docker.containers.count
     }
 
     // MARK: - Menu bar
@@ -317,7 +559,46 @@ final class MonitorModel: ObservableObject {
         case .dotOnly:
             title = ""
         }
-        onMenuBarUpdate?(title, statuses.worst, menuBarDisplay)
+        // A fallback alert (no system notification available) turns the dot amber.
+        let level = max(statuses.worst, bannerAlert != nil ? StatusLevel.elevated : StatusLevel.normal)
+        onMenuBarUpdate?(title, level, menuBarDisplay)
+    }
+
+    // MARK: - Persistence helpers
+
+    private static func loadAlerts(from defaults: UserDefaults) -> AlertConfiguration {
+        var config = AlertConfiguration()
+        for rule in AlertRule.allCases {
+            let key = alertKeyPrefix + rule.rawValue
+            if defaults.object(forKey: key) != nil {
+                config.setEnabled(rule, defaults.bool(forKey: key))
+            }
+        }
+        return config
+    }
+
+    private func persistAlerts() {
+        for rule in AlertRule.allCases {
+            defaults.set(alerts.isEnabled(rule), forKey: Self.alertKeyPrefix + rule.rawValue)
+        }
+    }
+
+    // MARK: - Formatting for the UI
+
+    private static let clockFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateStyle = .none
+        formatter.timeStyle = .short
+        return formatter
+    }()
+
+    /// Wall-clock string (e.g. "14:32") for an event timestamp expressed on the
+    /// monotonic uptime clock.
+    func clockString(forUptime uptime: TimeInterval) -> String {
+        let referenceDate = snapshot?.timestamp ?? Date()
+        let referenceUptime = snapshot?.uptime ?? uptime
+        let date = referenceDate.addingTimeInterval(uptime - referenceUptime)
+        return Self.clockFormatter.string(from: date)
     }
 
     // MARK: - Diagnostics
@@ -325,12 +606,13 @@ final class MonitorModel: ObservableObject {
     func diagnosticsText() -> String {
         guard let snapshot else { return "Eye of Providence — no sample yet." }
         let report = ProbeReport(
-            milestone: "M2",
+            milestone: "M4",
             topology: engine.topology,
             privateSensorCapabilities: PrivateSensors.capabilities,
             notes: [
                 "Copied from Eye of Providence (Settings → About).",
                 "Verdict: \(verdict.text)",
+                "Docker: \(dockerAvailable ? "\(dockerEngineLabel) · \(dockerContainerCount) containers" : "not detected")",
             ],
             sensors: sensorDiagnostics,
             sample: SampleReport(snapshot: snapshot),

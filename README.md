@@ -8,19 +8,31 @@ Native Swift 6 + SwiftUI menu-bar agent. macOS 14+. Any Apple Silicon Mac
 
 ## Status
 
-**M3 — Docker attribution.** The menu bar readout (`● CPU 38% · 61°`, neutral
-dot when healthy, orange/red when elevated/high) and the 360 pt popover
-(verdict line, four tiles with 5-minute sparklines, Top Consumers with the
-Docker VM as one row and containers nested inline, battery strip) are live,
-plus right-click menu (Pause sampling, Pause alerts 1 hour, Settings, Quit)
-and Settings (menu bar display, live self-overhead, Copy diagnostics).
+**M4 — alerts, events, settings.** The menu bar readout (`● CPU 38% · 61°`,
+neutral dot when healthy, orange/red when elevated/high) and the 360 pt
+popover (verdict line, fallback alert banner, four tiles with 5-minute
+sparklines, Top Consumers with the Docker VM as one row and containers nested
+inline, battery strip) are live.
 
-Docker integration talks the Engine HTTP API directly over the local Unix
-socket (`~/.docker/run/docker.sock`, OrbStack/Colima/`/var/run` fallbacks).
-Engine processes (VM + helpers) fold into one "Docker Desktop VM" row;
-container children (compose service names) come from `/containers/json` +
-per-container `stats?stream=true` streams that exist only while the popover is
-open. Alerts land in M4, main window in M5.
+- **Alerts** fire only for sustained states: CPU culprit (≥ 85% of heat-tier
+  cores for 5 min), thermal high (`serious`/`critical` or die ≥ 95 °C for
+  2 min), memory pressure (warning for 2 min, critical immediately), disk low
+  (< 10 GB or 10% free for 10 min, once per 24 h) and charging+warm (off by
+  default). 15 s escalation dwell, 60 s clear, per-rule cooldown, one
+  notification per 15 min, events kept 24 h in memory. If system notifications
+  are unavailable or not permitted, alerts fall back to an in-app banner and
+  an amber menu bar dot. Right-click → Pause alerts for 1 hour mutes them.
+- **Settings**: General (menu bar display, Efficiency/Responsive cadence, pause
+  in Low Power Mode, launch at login), Alerts (per-rule toggles, recent events,
+  send test alert), Docker (engine/socket status, show containers toggle),
+  About (live self-overhead, Copy diagnostics).
+- **Docker**: Engine HTTP API directly over the local Unix socket
+  (`~/.docker/run/docker.sock`, OrbStack/Colima/`/var/run` fallbacks). Engine
+  processes fold into one row; container children come from `/containers/json`
+  + per-container `stats?stream=true` streams that exist only while the popover
+  is open.
+
+Main window (six sections) is M5.
 
 Core sampling: topology, CPU per core/tier, memory pressure/swap, thermal
 state + SMC/HID die temperatures, disk (with Docker image allocated size),
@@ -34,6 +46,15 @@ closed.
 ```bash
 scripts/probe.sh --docker     # includes live Docker containers + stats (needs Docker running)
 ```
+
+Development hooks (environment variables when launching the app binary):
+
+- `EOP_AUTO_OPEN_POPOVER=1` — open the popover shortly after launch.
+- `EOP_RENDER_POPOVER=/path/prefix` — sample for a few seconds, render the
+  popover off-screen to `<prefix>-light.png` / `<prefix>-dark.png`, exit.
+  Add `EOP_RENDER_ALERT=1` to include the fallback alert banner.
+- `EOP_ALERT_FAST=1` — shorten alert dwells/cooldowns for smoke tests.
+- `EOP_DEBUG_LOG=1` — log alert delivery decisions to stderr (`EOP_ALERT …`).
 
 ## Build & run
 

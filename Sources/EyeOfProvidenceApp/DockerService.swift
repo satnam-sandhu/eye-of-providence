@@ -11,10 +11,10 @@ final class DockerService: ObservableObject {
     @Published private(set) var engineLabel = "Docker Desktop VM"
     @Published private(set) var containers: [DockerContainerInfo] = []
     @Published private(set) var statsByContainerID: [String: DockerContainerStats] = [:]
+    private(set) var socketPath: String?
 
     var onUpdate: (() -> Void)?
 
-    private var socketPath: String?
     private var client: DockerClient?
     private var streams: [String: DockerStatsStream] = [:]
     private var active = false

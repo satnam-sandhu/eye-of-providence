@@ -9,6 +9,11 @@ struct PopoverRootView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            if let banner = model.bannerAlert {
+                AlertBannerView(alert: banner) {
+                    model.dismissAlertBanner()
+                }
+            }
             if let snapshot = model.snapshot {
                 tileGrid(snapshot)
                 CulpritListView(culprits: model.culprits)
@@ -41,8 +46,8 @@ struct PopoverRootView: View {
                 .truncationMode(.tail)
                 .help(model.verdict.text)
             Spacer(minLength: 4)
-            if model.paused {
-                Text("Paused")
+            if model.effectivelyPaused {
+                Text(model.lowPowerPaused && !model.paused ? "Low Power" : "Paused")
                     .font(.system(size: 10, weight: .medium))
                     .foregroundStyle(.secondary)
             }
@@ -213,5 +218,49 @@ struct PopoverRootView: View {
             return "\(level) · On AC power"
         }
         return "\(level) · On battery"
+    }
+}
+
+/// Fallback for when system notifications are unavailable: the alert is shown
+/// at the top of the popover while the menu bar dot turns amber.
+struct AlertBannerView: View {
+    let alert: AlertNotification
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(Theme.statusColor(alert.level))
+                .padding(.top, 1)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(alert.title)
+                    .font(.system(size: 12, weight: .semibold))
+                Text(alert.body)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 16, height: 16)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Dismiss alert")
+        }
+        .padding(9)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Theme.statusColor(alert.level).opacity(0.12))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(Theme.statusColor(alert.level).opacity(0.25), lineWidth: 0.5)
+        )
+        .accessibilityElement(children: .combine)
     }
 }

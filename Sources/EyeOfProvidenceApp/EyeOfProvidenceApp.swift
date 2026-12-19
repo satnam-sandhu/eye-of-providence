@@ -37,6 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self?.popover.performClose(nil)
             self?.openSettings()
         }
+        model.onOpenPopover = { [weak self] in
+            self?.openPopover()
+        }
 
         // Development hook: `EOP_AUTO_OPEN_POPOVER=1` opens the popover shortly
         // after launch so screenshots and smoke tests do not need a click.
@@ -55,6 +58,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
                 guard let self else { return }
                 self.model.setPopoverVisible(true)
                 try? await Task.sleep(for: .seconds(4))
+                if environment["EOP_RENDER_ALERT"] == "1" {
+                    self.model.sendTestAlert()
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
                 Self.renderPreview(model: self.model, prefix: prefix)
                 NSApp.terminate(nil)
             }
@@ -155,7 +162,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             popover.performClose(nil)
             return
         }
-        guard let button = statusItem?.button else { return }
+        openPopover()
+    }
+
+    /// Shows the popover (idempotent), e.g. when a notification is clicked.
+    private func openPopover() {
+        guard !popover.isShown, let button = statusItem?.button else {
+            NSApp.activate()
+            return
+        }
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
