@@ -80,15 +80,33 @@ Eye of Providence does:
 
 ## Install
 
-Requirements: Apple Silicon Mac (M-series), macOS 14 Sonoma or later. Building from source needs Xcode 27 / Swift 6.4 (Xcode 16+ likely works; developed with Swift 6.4).
+Requirements: Apple Silicon Mac (M-series), macOS 14 Sonoma or later. No Xcode needed for the one-line install; building from source needs Xcode 27 / Swift 6.4 (Xcode 16+ likely works; developed with Swift 6.4).
+
+### One-line install
 
 ```bash
-git clone <this repo> eye-of-providence
+curl -fsSL https://raw.githubusercontent.com/satnam-sandhu/eye-of-providence/main/scripts/install.sh | bash
+```
+
+This downloads the latest [release](https://github.com/satnam-sandhu/eye-of-providence/releases/latest), installs `Eye of Providence.app` into `/Applications` (quitting any running copy first, removing the quarantine flag) and launches it.
+
+Want to build from source instead of downloading the prebuilt release? Pass `--source`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/satnam-sandhu/eye-of-providence/main/scripts/install.sh | bash -s -- --source
+```
+
+(Other flags: `--no-open` installs without launching; `--help` prints usage.)
+
+### From a checkout (build from source)
+
+```bash
+git clone https://github.com/satnam-sandhu/eye-of-providence.git
 cd eye-of-providence
 scripts/install.sh          # builds release, installs to /Applications, launches
 ```
 
-Or manually:
+Or build and run without installing:
 
 ```bash
 scripts/build_app.sh        # → dist/Eye of Providence.app (ad-hoc signed)
@@ -96,6 +114,8 @@ open "dist/Eye of Providence.app"
 ```
 
 The build script ad-hoc signs the bundle (required for a menu bar item). On first launch macOS asks for notification permission — allow it for system alerts; if you decline, alerts still appear as an in-app banner and turn the menu bar dot amber.
+
+> The release zip is ad-hoc signed, not notarized. The install script clears the quarantine flag for you; if you download the zip manually, right-click → **Open** the first time (or run `xattr -dr com.apple.quarantine "/Applications/Eye of Providence.app"`).
 
 > A macOS menu bar can only hold so many items — if you don't see the `● CPU …` item, check the menu bar overflow / Bartender-style tools.
 
@@ -179,7 +199,7 @@ Sources/
 Tests/EyeOfProvidenceCoreTests/   106 Swift Testing tests in 24 suites
 scripts/
   build_app.sh               swift build → .app bundle → ad-hoc codesign
-  install.sh                 build, install into /Applications, launch
+  install.sh                 one-line installer (release zip, or build from source in a checkout)
   probe.sh                   swift run -c release eye-probe
 ```
 
