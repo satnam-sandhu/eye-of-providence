@@ -1,0 +1,27 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-and-test:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Swift version
+        run: swift --version
+      - name: Build
+        run: swift build
+      - name: Test
+        run: swift test
+      - name: Build app bundle (release, ad-hoc signed)
+        run: scripts/build_app.sh release
+      - name: Probe (JSON)
+        run: .build/release/eye-probe --json > probe-report.json
+      - name: Upload probe report
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-report
+          path: probe-report.json

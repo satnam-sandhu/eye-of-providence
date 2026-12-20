@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.3.7)
+## Features (v0.3.8)
 
 ### Menu bar & popover
 
@@ -78,7 +78,7 @@ Eye of Providence does:
 
 ### Settings
 
-- **General** — menu bar display (CPU + temp / **CPU sparkline + temp** / CPU / temp / dot only), cadence (Efficiency 1 s open · 5 s hidden, or Responsive 0.5 s · 3 s), pause in Low Power Mode, **thermal profile override** (Automatic from SMC fan count, or force Fanless 82/100 °C / Fanned 90/104 °C for calibration), **pinned group** (custom group name + comma-separated process names — e.g. `Helix stack`: `helix, rust-analyzer, cargo, rustc, rustc_driver` — folded into one Top Consumers row and used by verdicts/CPU alerts), launch at login.
+- **General** — menu bar display (CPU + temp / **CPU sparkline + temp** / CPU / temp / dot only), cadence (Efficiency 1 s open · 5 s hidden, or Responsive 0.5 s · 3 s), pause in Low Power Mode, **thermal profile override** (Automatic from SMC fan count, or force Fanless 82/100 °C / Fanned 90/104 °C for calibration), **advanced thermal override** (numeric 70–115 °C override for the thermal-high typical-CPU-die threshold, applied to status and alert; blank = profile default), **pinned group** (custom group name + comma-separated process names — e.g. `Helix stack`: `helix, rust-analyzer, cargo, rustc, rustc_driver` — folded into one Top Consumers row and used by verdicts/CPU alerts), launch at login.
 - **Alerts** — per-rule toggles, notification availability, recent events, **Send test alert**.
 - **Docker** — engine/status/socket/running containers, show containers inside the VM row toggle.
 - **About** — live self-overhead readout against the budget, **Copy diagnostics**, and **Copy 1 h report** (plain-text session summary from in-memory history).
@@ -266,7 +266,7 @@ Development hooks (environment variables when launching the app binary):
 - [x] **Fanless detection & fan RPM** — SMC `FNum` picks the fanless/fanned thermal thresholds automatically; fan RPM card appears only on fanned Macs.
 - [x] **Docker VM memory insight** — configured VM memory limit (`GET /info`) vs in-VM container usage, surfaced in the Memory section and memory verdicts.
 - [x] **Thermal profile override** — Settings → General can force the fanless (82/100 °C) or fanned (90/104 °C) threshold set for calibration; Automatic uses the SMC fan count.
-- [ ] **Numeric threshold calibration** *(carried to v0.3)* — collect real die-temperature traces across chips and calibrate per-profile numbers beyond the fanless/fanned override.
+- [x] **Numeric thermal threshold override** — Settings → General → Advanced thermal override accepts a 70–115 °C value for the thermal-high typical-CPU-die threshold (fanless profile; fanned stays +4 °C), applied to thermal status and the thermal high alert. (Automatic per-chip calibration from field traces is still open.)
 - [x] **GPU utilization & memory** — `Device Utilization %`, in-use and allocated memory from IOAccelerator; `eye-probe` prints them and Power & Thermal shows a GPU card.
 - [x] **GPU die temperature & heat contributors** — typical GPU die temperature (hotter-half mean of SMC `Tg*`/`Tf*` GPU sensors, read on every other temperature tick); shown on the GPU card and as a Heat contributors row when the GPU is ≥ 20% utilized.
 - [ ] **Per-rail power (CPU/GPU/ANE watts)** *(carried to v0.3)* — SMC `PSTR` whole-Mac power is wired where firmware exposes it (not exposed on the M5 Air under macOS 27); per-rail counters need AppleCLPC research since macOS 27 blocks the public IOReport energy channels.

@@ -167,6 +167,16 @@ final class MonitorModel: ObservableObject {
 
     /// Custom pinned group: process names matching `pinnedGroupProcesses`
     /// (comma-separated, case-insensitive exact names) fold into one culprit row.
+    /// Optional numeric override for the "thermal high" die threshold (°C).
+    /// Blank/invalid = use the active profile's default (fanless 100 / fanned 104).
+    @Published var thermalHighOverrideText: String {
+        didSet {
+            guard oldValue != thermalHighOverrideText else { return }
+            defaults.set(thermalHighOverrideText, forKey: Self.thermalHighOverrideKey)
+            applyThermalOverride()
+        }
+    }
+
     @Published var pinnedGroupName: String {
         didSet {
             guard oldValue != pinnedGroupName else { return }
@@ -197,6 +207,7 @@ final class MonitorModel: ObservableObject {
     private static let lowPowerKey = "lowPowerModePauseEnabled"
     private static let showDockerKey = "showDockerContainers"
     private static let thermalProfileKey = "thermalProfileOverride"
+    private static let thermalHighOverrideKey = "thermalHighOverrideText"
     private static let pinnedGroupNameKey = "pinnedGroupName"
     private static let pinnedGroupProcessesKey = "pinnedGroupProcesses"
     private static let alertKeyPrefix = "alert."
@@ -238,6 +249,7 @@ final class MonitorModel: ObservableObject {
         self.lowPowerModePauseEnabled = defaults.object(forKey: Self.lowPowerKey) as? Bool ?? true
         self.showDockerContainers = defaults.object(forKey: Self.showDockerKey) as? Bool ?? true
         self.thermalProfileOverride = ThermalProfileOverride(rawValue: defaults.string(forKey: Self.thermalProfileKey) ?? "") ?? .automatic
+        self.thermalHighOverrideText = defaults.string(forKey: Self.thermalHighOverrideKey) ?? ""
         self.pinnedGroupName = defaults.string(forKey: Self.pinnedGroupNameKey) ?? "Helix stack"
         self.pinnedGroupProcesses = defaults.string(forKey: Self.pinnedGroupProcessesKey) ?? "helix, rust-analyzer, cargo, rustc, rustc_driver"
         self.alertEngine = AlertEngine(configuration: loadedAlerts, timings: Self.loadAlertTimings())
@@ -248,6 +260,7 @@ final class MonitorModel: ObservableObject {
 
         self.historyDB = HistoryDatabase(path: HistoryDatabase.defaultURL().path)
         restorePersistedHistory()
+        applyThermalOverride()
 
         self.docker.onUpdate = { [weak self] in self?.refreshDockerChildren() }
         syncDockerState()
@@ -286,6 +299,26 @@ final class MonitorModel: ObservableObject {
         case .fanless: return true
         case .fanned: return false
         }
+    }
+
+    /// Parsed numeric high-die-threshold override (valid range 70–115 °C).
+    var parsedThermalHighOverride: Double? {
+        let trimmed = thermalHighOverrideText.trimmingCharacters(in: .whitespaces)
+        guard let value = Double(trimmed), value >= 70, value <= 115 else { return nil }
+        return value
+    }
+
+    /// Applies the optional high-die override to status and alert engines.
+    /// Without an override the profile defaults (fanless 100 / fanned 104) apply;
+    /// an override shifts the fanned threshold by the same 4 °C delta.
+    private func applyThermalOverride() {
+        let override = parsedThermalHighOverride
+        let fanless = override ?? 100.0
+        let fanned = override.map { $0 + 4.0 } ?? 104.0
+        statusEngine.thresholds.thermalHighDieFanless = fanless
+        statusEngine.thresholds.thermalHighDieFanned = fanned
+        alertEngine.timings.thermalHighDieFanless = fanless
+        alertEngine.timings.thermalHighDieFanned = fanned
     }
 
     /// Human description of what the SMC reported for this Mac.

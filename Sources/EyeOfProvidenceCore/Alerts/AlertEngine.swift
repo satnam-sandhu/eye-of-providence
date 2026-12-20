@@ -172,7 +172,7 @@ public final class AlertEngine {
         let repeatsWhileActive: Bool
     }
 
-    public let timings: AlertTimings
+    public var timings: AlertTimings
     public var configuration: AlertConfiguration
     public private(set) var events: [AlertEvent] = []
 

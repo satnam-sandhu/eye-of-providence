@@ -112,7 +112,7 @@ public struct DwellState: Sendable, Equatable {
 
 /// Turns raw readings into stable tile states with dwell and hysteresis.
 public final class StatusEngine {
-    public let thresholds: StatusThresholds
+    public var thresholds: StatusThresholds
 
     private var cpuDwell = DwellState()
     private var memoryDwell = DwellState()

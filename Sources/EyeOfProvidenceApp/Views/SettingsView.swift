@@ -55,6 +55,13 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Section("Advanced thermal override") {
+                TextField("Thermal high die threshold override (°C)", text: $model.thermalHighOverrideText)
+                Text("Blank or invalid = profile default (fanless 100 °C, fanned 104 °C). A number 70–115 °C overrides the typical-CPU-die threshold used for thermal high status and the thermal high alert (fanned profile stays 4 °C higher). \(model.parsedThermalHighOverride == nil ? "Currently: profile default." : String(format: "Currently: %.0f °C.", model.parsedThermalHighOverride ?? 0))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Section("Pinned group") {
                 TextField("Group name", text: $model.pinnedGroupName)
                 TextField("Process names (comma-separated)", text: $model.pinnedGroupProcesses)
