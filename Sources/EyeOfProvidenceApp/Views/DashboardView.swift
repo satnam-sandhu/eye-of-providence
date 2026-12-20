@@ -628,11 +628,55 @@ private struct DiskSection: View {
                 }
             }
 
+            Card(title: "Top disk writers · current rate") {
+                if model.diskWriters.isEmpty {
+                    Text("No significant process disk I/O right now (threshold 0.1 MB/s).")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(model.diskWriters, id: \.pid) { process in
+                            HStack(spacing: 8) {
+                                Image(systemName: "internaldrive")
+                                    .font(.system(size: 10, weight: .medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 14)
+                                Text(process.name)
+                                    .font(.system(size: 12))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Spacer(minLength: 6)
+                                Text("R \(Self.rate(process.diskReadBytesPerSecond))")
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(minWidth: 92, alignment: .trailing)
+                                Text("W \(Self.rate(process.diskWriteBytesPerSecond))")
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .foregroundStyle(.secondary)
+                                    .frame(minWidth: 92, alignment: .trailing)
+                            }
+                        }
+                        Text("Read/write throughput from proc_pid_rusage deltas for each process; un-attributed kernel/cache flushes appear only in the host throughput charts above.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
             Text("Docker Desktop's disk image is sparse — its apparent size can equal the whole disk. The values above are the bytes it actually occupies on APFS.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private static func rate(_ bytesPerSecond: Double) -> String {
+        if bytesPerSecond >= 1_000_000 { return String(format: "%.1f MB/s", bytesPerSecond / 1_000_000.0) }
+        if bytesPerSecond >= 1_000 { return String(format: "%.0f KB/s", bytesPerSecond / 1_000.0) }
+        return String(format: "%.0f B/s", bytesPerSecond)
     }
 
     private func capacityCard(_ disk: DiskSample) -> some View {

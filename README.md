@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.2.0)
+## Features (v0.2.1)
 
 ### Menu bar & popover
 
@@ -71,7 +71,7 @@ Eye of Providence does:
 - **Overview** — verdict banner, four tiles, recent events, top consumers.
 - **CPU** — total / heat-tier / load-average cards, total-CPU and heat-tier charts, **per-core bars grouped by performance cluster** (tier names and core counts come from the kernel), top consumers.
 - **Memory** — pressure / used / compressed / swap cards; charts for memory used, swap, compressed and pressure state; **Memory leaders** grouped by app and ranked by physical footprint (Docker's VM shows its reserved guest RAM, e.g. ~8.4 GB, not its much smaller RSS). Memory-pressure verdicts and alerts name the biggest holder — and when it is Docker, explain the reservation: `Sluggish risk: memory pressure warning · swap 4.5 GB — Docker VM: 7.7 GB limit, containers use 2.0 GB`. A **Docker VM · memory** card compares the VM's host footprint, its configured memory limit (`GET /info` → `MemTotal`) and what the containers actually use in-VM, with a hint to lower Docker Desktop's memory limit when containers use under half of it.
-- **Disk** — capacity bar, available / strict-free / Docker-image cards, free-space and Docker-image charts, and **host disk read/write throughput** charts (MB/s from `IOBlockStorageDriver` statistics).
+- **Disk** — capacity bar, available / strict-free / Docker-image cards, free-space and Docker-image charts, **host disk read/write throughput** charts (MB/s from `IOBlockStorageDriver` statistics), and **Top disk writers** with each process's current read/write rate from `proc_pid_rusage` deltas.
 - **Network** — host download/upload from 64-bit interface counters, rate charts, cumulative per-container network I/O from the Docker stats stream.
 - **Power & Thermal** — thermal state (`thermalState`, the primary heat signal), typical CPU die temperature (hotter-half mean; hottest single sensor, sensor count and source in the detail line), battery, charging watts, adapter watts, Low Power Mode, **fan RPM** (shown only on fanned Macs), die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list. The fanless vs fanned thermal profile is chosen automatically from the SMC fan count (`FNum`); a missing SMC key falls back to the conservative fanless profile.
 
@@ -126,6 +126,7 @@ The build script ad-hoc signs the bundle (required for a menu bar item). On firs
 ## Usage
 
 - **Left-click** the `●` item to open the popover. **Right-click** for Pause sampling, Pause alerts for 1 hour, Settings and Quit.
+- **Click any tile in the popover** (CPU, Memory, Thermal, Disk) to open the Dashboard on that section; the footer link opens Overview.
 - The popover samples at 1 s while open and 5 s when only the menu bar is visible (Responsive: 0.5 s / 3 s). Sampling pauses while the display sleeps, and optionally in Low Power Mode.
 - **Open Dashboard** at the bottom of the popover opens the window; closing it leaves the menu bar agent running.
 - Verify notifications anytime with **Settings → Alerts → Send test alert**.
@@ -259,7 +260,7 @@ Development hooks (environment variables when launching the app binary):
 ### v0.2 — fidelity & polish
 
 - [x] **Disk I/O throughput (host)** — read/write rates chart in the Disk section from block-storage driver statistics.
-- [ ] **Per-process disk bytes** — attribute disk read/write rates to processes via `proc_pid_rusage` and show top disk writers.
+- [x] **Per-process disk bytes** — per-process read/write rates from `proc_pid_rusage` deltas; Top disk writers card in the Disk section.
 - [x] **Fanless detection & fan RPM** — SMC `FNum` picks the fanless/fanned thermal thresholds automatically; fan RPM card appears only on fanned Macs.
 - [x] **Docker VM memory insight** — configured VM memory limit (`GET /info`) vs in-VM container usage, surfaced in the Memory section and memory verdicts.
 - [ ] **Threshold calibration** — collect real die-temperature traces across chips and make the thermal thresholds adaptive to fanless vs fanned profiles; expose an advanced override.
@@ -267,7 +268,7 @@ Development hooks (environment variables when launching the app binary):
 - [ ] **Per-rail power where the OS allows it** — CPU/GPU/ANE watts via SMC / AppleCLPC with the same provider-chain discipline; never fabricate numbers when macOS blocks counters.
 - [ ] **Popover memory footprint < 60 MB** — trim the interactive footprint by simplifying off-screen views and avoiding eager framework loading; add a regression budget check.
 - [ ] **Onboarding** — first-run explainer for notification permission + fallback behavior, and a menu-bar item visibility hint.
-- [ ] **Dashboard deep-links** — clicking a popover tile opens the dashboard on that section.
+- [x] **Dashboard deep-links** — clicking a popover tile (CPU, Memory, Thermal, Disk) opens the dashboard on that section.
 - [ ] **Menu bar sparkline** option (mini 30 s trend in the status item).
 
 ### v0.3 — history & insight

@@ -13,19 +13,27 @@ public struct ProcessSample: Sendable, Codable, Equatable {
     public let residentBytes: UInt64
     /// Executable path when readable via libproc (used to attribute engine VMs).
     public let executablePath: String?
+    /// Per-process disk throughput (bytes/sec) from `ri_diskio_bytesread` /
+    /// `ri_diskio_byteswritten` deltas between samples.
+    public let diskReadBytesPerSecond: Double
+    public let diskWriteBytesPerSecond: Double
 
     public init(
         pid: Int32,
         name: String,
         cpuPercent: Double,
         residentBytes: UInt64,
-        executablePath: String? = nil
+        executablePath: String? = nil,
+        diskReadBytesPerSecond: Double = 0,
+        diskWriteBytesPerSecond: Double = 0
     ) {
         self.pid = pid
         self.name = name
         self.cpuPercent = cpuPercent
         self.residentBytes = residentBytes
         self.executablePath = executablePath
+        self.diskReadBytesPerSecond = diskReadBytesPerSecond
+        self.diskWriteBytesPerSecond = diskWriteBytesPerSecond
     }
 }
 
@@ -37,6 +45,8 @@ public final class ProcessSampler {
         let startAbstime: UInt64
         let name: String
         let executablePath: String?
+        let diskReadBytes: UInt64
+        let diskWriteBytes: UInt64
     }
 
     private var previous: [Int32: Previous] = [:]
@@ -75,12 +85,25 @@ public final class ProcessSampler {
 
             let name: String
             let executablePath: String?
+            let diskRead = usage.ri_diskio_bytesread
+            let diskWrite = usage.ri_diskio_byteswritten
             var cpuPercent = 0.0
+            var readRate = 0.0
+            var writeRate = 0.0
             if let old = previous[pid], old.startAbstime == start {
                 name = old.name
                 executablePath = old.executablePath
-                if elapsedNs > 0, cpuTimeNs >= old.cpuTimeNs {
-                    cpuPercent = Double(cpuTimeNs - old.cpuTimeNs) / Double(elapsedNs) * 100.0
+                if elapsedNs > 0 {
+                    let seconds = Double(elapsedNs) / 1_000_000_000.0
+                    if cpuTimeNs >= old.cpuTimeNs {
+                        cpuPercent = Double(cpuTimeNs - old.cpuTimeNs) / Double(elapsedNs) * 100.0
+                    }
+                    if diskRead >= old.diskReadBytes {
+                        readRate = Double(diskRead - old.diskReadBytes) / seconds
+                    }
+                    if diskWrite >= old.diskWriteBytes {
+                        writeRate = Double(diskWrite - old.diskWriteBytes) / seconds
+                    }
                 }
             } else {
                 name = Self.processName(pid: pid) ?? "pid \(pid)"
@@ -91,7 +114,9 @@ public final class ProcessSampler {
                 cpuTimeNs: cpuTimeNs,
                 startAbstime: start,
                 name: name,
-                executablePath: executablePath
+                executablePath: executablePath,
+                diskReadBytes: diskRead,
+                diskWriteBytes: diskWrite
             )
             if elapsedNs > 0 {
                 results.append(
@@ -100,7 +125,9 @@ public final class ProcessSampler {
                         name: name,
                         cpuPercent: max(cpuPercent, 0),
                         residentBytes: resident,
-                        executablePath: executablePath
+                        executablePath: executablePath,
+                        diskReadBytesPerSecond: max(readRate, 0),
+                        diskWriteBytesPerSecond: max(writeRate, 0)
                     )
                 )
             }

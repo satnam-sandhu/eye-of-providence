@@ -82,6 +82,8 @@ final class MonitorModel: ObservableObject {
     @Published private(set) var memoryLeaders: [RankedCulprit] = []
     /// Docker VM reserved memory limit vs in-VM container usage.
     @Published private(set) var dockerMemorySummary: DockerMemorySummary?
+    /// Processes with the highest current disk read+write throughput.
+    @Published private(set) var diskWriters: [ProcessSample] = []
 
     @Published var menuBarDisplay: MenuBarDisplay {
         didSet {
@@ -134,8 +136,8 @@ final class MonitorModel: ObservableObject {
     var onOpenSettings: (() -> Void)?
     /// Called when a delivered notification is clicked.
     var onOpenPopover: (() -> Void)?
-    /// Called by the popover's "Open Dashboard" link.
-    var onOpenDashboard: (() -> Void)?
+    /// Called by the popover's "Open Dashboard" link or by clicking a tile.
+    var onOpenDashboard: ((DashboardSection) -> Void)?
 
     // MARK: - Keys
 
@@ -398,6 +400,14 @@ final class MonitorModel: ObservableObject {
             lastRanked = tracker.update(at: now, processes: observed, identities: identities)
             let trackerNs = MonotonicClock.nowNs() - trackerStart
             memoryLeaders = CulpritTracker.memoryLeaders(processes: observed, identities: identities, limit: 5)
+            diskWriters = observed
+                .filter { $0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond >= 100_000 }
+                .sorted {
+                    ($0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond)
+                        > ($1.diskReadBytesPerSecond + $1.diskWriteBytesPerSecond)
+                }
+                .prefix(5)
+                .map { $0 }
             refreshDockerChildren()
             if profiling {
                 let toMs: (UInt64) -> String = { String(format: "%.2f", Double($0) / 1_000_000.0) }

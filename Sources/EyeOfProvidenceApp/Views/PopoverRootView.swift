@@ -106,6 +106,9 @@ struct PopoverRootView: View {
             sparkline: history,
             accessibilitySummary: "\(value), \(detail), \(status.word)"
         )
+        .contentShape(Rectangle())
+        .onTapGesture { model.onOpenDashboard?(.cpu) }
+        .help("Click to open CPU in the Dashboard")
     }
 
     private func memoryTile(_ snapshot: MetricsSnapshot) -> some View {
@@ -129,6 +132,9 @@ struct PopoverRootView: View {
             sparkline: model.sparklines.memoryUsedGiB,
             accessibilitySummary: "\(pressureWord), \(detail)"
         )
+        .contentShape(Rectangle())
+        .onTapGesture { model.onOpenDashboard?(.memory) }
+        .help("Click to open Memory in the Dashboard")
     }
 
     private func thermalTile(_ snapshot: MetricsSnapshot) -> some View {
@@ -174,7 +180,9 @@ struct PopoverRootView: View {
             sparkline: model.sparklines.thermalC,
             accessibilitySummary: "\(value), state \(stateWord), \(detail)"
         )
-        .help(helpText)
+        .contentShape(Rectangle())
+        .onTapGesture { model.onOpenDashboard?(.powerThermal) }
+        .help(helpText + " Click to open Power & Thermal in the Dashboard.")
         .accessibilityHint(temp == nil ? "No die-temperature sensor answered" : helpText)
     }
 
@@ -195,6 +203,9 @@ struct PopoverRootView: View {
             sparkline: model.sparklines.diskFreeGB,
             accessibilitySummary: "\(value), \(detail)"
         )
+        .contentShape(Rectangle())
+        .onTapGesture { model.onOpenDashboard?(.disk) }
+        .help("Click to open Disk in the Dashboard")
     }
 
     /// Mean of sparkline samples inside the trailing `seconds` of a `window`-second
@@ -224,7 +235,7 @@ struct PopoverRootView: View {
             }
             Spacer(minLength: 8)
             Button {
-                model.onOpenDashboard?()
+                model.onOpenDashboard?(.overview)
             } label: {
                 HStack(spacing: 3) {
                     Text("Open Dashboard")

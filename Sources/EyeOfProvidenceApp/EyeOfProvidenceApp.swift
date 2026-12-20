@@ -47,8 +47,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         model.onOpenPopover = { [weak self] in
             self?.openPopover()
         }
-        model.onOpenDashboard = { [weak self] in
-            self?.openDashboard()
+        model.onOpenDashboard = { [weak self] section in
+            self?.openDashboard(section: section)
         }
 
         // Development hook: `EOP_AUTO_OPEN_POPOVER=1` opens the popover shortly
@@ -322,10 +322,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
     // MARK: - Dashboard window
 
     @objc private func openDashboard() {
+        openDashboard(section: .overview)
+    }
+
+    /// Opens the dashboard on a specific section (clicking a popover tile lands
+    /// on that section; an already-open window is re-hosted on the new section).
+    private func openDashboard(section: DashboardSection) {
         popover.performClose(nil)
-        if dashboardWindow == nil {
-            let root = DashboardView(model: model)
-            let hosting = NSHostingController(rootView: root)
+        if let window = dashboardWindow {
+            window.contentViewController = NSHostingController(
+                rootView: DashboardView(model: model, initialSection: section)
+            )
+        } else {
+            let hosting = NSHostingController(rootView: DashboardView(model: model, initialSection: section))
             let window = NSWindow(contentViewController: hosting)
             window.title = "Eye of Providence"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
