@@ -196,6 +196,10 @@ final class MonitorModel: ObservableObject {
     private var bannerAlertExpiresAt: TimeInterval = 0
     private var observers: [NSObjectProtocol] = []
     private var recentSelfCPU: [Double] = []
+    private var historyDB: HistoryDatabase?
+    private var lastSavedBuckets: [String: TimeInterval] = [:]
+    private var lastPersistAt: TimeInterval = 0
+    private var lastPersistedEventsKey = ""
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -212,6 +216,9 @@ final class MonitorModel: ObservableObject {
         self.lastSlowRefresh = ProcessInfo.processInfo.systemUptime
         self.isLowPowerMode = ProcessInfo.processInfo.isLowPowerModeEnabled
         self.launchAtLoginEnabled = SMAppService.mainApp.status == .enabled
+
+        self.historyDB = HistoryDatabase(path: HistoryDatabase.defaultURL().path)
+        restorePersistedHistory()
 
         self.docker.onUpdate = { [weak self] in self?.refreshDockerChildren() }
         syncDockerState()
@@ -486,6 +493,12 @@ final class MonitorModel: ObservableObject {
         if bannerAlert != nil, now >= bannerAlertExpiresAt {
             bannerAlert = nil
         }
+        let wallNow = snap.timestamp.timeIntervalSince1970
+        if now - lastPersistAt >= 60 {
+            lastPersistAt = now
+            historyDB?.saveNewRollups(store: engine.history, uptimeNow: now, wallNow: wallNow, lastSaved: &lastSavedBuckets)
+        }
+        persistEventsIfNeeded(uptimeNow: now, wallNow: wallNow)
 
         let cpuValues = engine.history.cpuTotal
             .fineValues(lastSeconds: 300, endingAt: now).map(\.value)
@@ -692,6 +705,61 @@ final class MonitorModel: ObservableObject {
         let referenceUptime = snapshot?.uptime ?? uptime
         let date = referenceDate.addingTimeInterval(uptime - referenceUptime)
         return Self.clockFormatter.string(from: date)
+    }
+
+    // MARK: - History persistence (SQLite: 7-day 5-minute rollups + events)
+
+    private func restorePersistedHistory() {
+        guard let db = historyDB else { return }
+        let wallNow = Date().timeIntervalSince1970
+        let uptimeNow = ProcessInfo.processInfo.systemUptime
+        let loaded = db.loadRollups(since: wallNow - ChartRange.sevenDays.seconds)
+        for (name, rollups) in loaded {
+            let converted = rollups.map { rollup in
+                RollupSample(
+                    bucketStart: rollup.bucketStart - wallNow + uptimeNow,
+                    mean: rollup.mean,
+                    peak: rollup.peak,
+                    count: rollup.count
+                )
+            }
+            engine.history.restoreFiveMinuteRollups(named: name, converted)
+            if let last = rollups.last { lastSavedBuckets[name] = last.bucketStart }
+        }
+        let restored = db.loadEvents()
+            .filter { $0.firedAt >= wallNow - 86_400 }
+            .map { event in
+                AlertEvent(
+                    id: event.id,
+                    rule: event.rule,
+                    title: event.title,
+                    body: event.body,
+                    level: event.level,
+                    firedAt: event.firedAt - wallNow + uptimeNow,
+                    clearedAt: event.clearedAt.map { $0 - wallNow + uptimeNow }
+                )
+            }
+        alertEngine.restoreEvents(restored)
+    }
+
+    private func persistEventsIfNeeded(uptimeNow: TimeInterval, wallNow: TimeInterval) {
+        guard let db = historyDB else { return }
+        let all = alertEngine.events
+        let key = all.map { "\($0.id):\($0.clearedAt.map { String(Int($0)) } ?? "-")" }.joined(separator: "|")
+        guard key != lastPersistedEventsKey else { return }
+        lastPersistedEventsKey = key
+        let converted = all.map { event in
+            AlertEvent(
+                id: event.id,
+                rule: event.rule,
+                title: event.title,
+                body: event.body,
+                level: event.level,
+                firedAt: event.firedAt - uptimeNow + wallNow,
+                clearedAt: event.clearedAt.map { $0 - uptimeNow + wallNow }
+            )
+        }
+        db.replaceEvents(converted)
     }
 
     // MARK: - Dashboard data access

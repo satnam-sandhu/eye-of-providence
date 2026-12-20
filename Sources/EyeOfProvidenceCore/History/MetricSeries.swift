@@ -48,26 +48,40 @@ public struct MetricSeries: Sendable {
     public static let fineCapacity = 600
     public static let tenSecondCapacity = 2160
     public static let oneMinuteCapacity = 1440
+    public static let fiveMinuteCapacity = 2016 // 7 days
     public static let tenSecondInterval: TimeInterval = 10
     public static let oneMinuteInterval: TimeInterval = 60
+    public static let fiveMinuteInterval: TimeInterval = 300
 
     private var fineBuffer = RingBuffer<TimedValue>(capacity: MetricSeries.fineCapacity)
     private var tenSecondBuffer = RingBuffer<RollupSample>(capacity: MetricSeries.tenSecondCapacity)
     private var oneMinuteBuffer = RingBuffer<RollupSample>(capacity: MetricSeries.oneMinuteCapacity)
+    private var fiveMinuteBuffer = RingBuffer<RollupSample>(capacity: MetricSeries.fiveMinuteCapacity)
     private var tenAccumulator: Accumulator?
     private var minuteAccumulator: Accumulator?
+    private var fiveMinuteAccumulator: Accumulator?
 
     public init() {}
 
     public var fineValues: [TimedValue] { fineBuffer.elements }
     public var tenSecondRollups: [RollupSample] { tenSecondBuffer.elements }
     public var oneMinuteRollups: [RollupSample] { oneMinuteBuffer.elements }
+    public var fiveMinuteRollups: [RollupSample] { fiveMinuteBuffer.elements }
+
+    /// Adds persisted rollups (oldest first) into the 5-minute ring without
+    /// disturbing the live accumulators.
+    public mutating func restoreFiveMinuteRollups(_ rollups: [RollupSample]) {
+        for rollup in rollups.sorted(by: { $0.bucketStart < $1.bucketStart }) {
+            fiveMinuteBuffer.append(rollup)
+        }
+    }
 
     public mutating func record(_ value: Double, at time: TimeInterval) {
         let t = max(time, 0)
         fineBuffer.append(TimedValue(time: t, value: value))
         accumulate(value, at: t, interval: Self.tenSecondInterval, current: &tenAccumulator, buffer: &tenSecondBuffer)
         accumulate(value, at: t, interval: Self.oneMinuteInterval, current: &minuteAccumulator, buffer: &oneMinuteBuffer)
+        accumulate(value, at: t, interval: Self.fiveMinuteInterval, current: &fiveMinuteAccumulator, buffer: &fiveMinuteBuffer)
     }
 
     /// Finalizes in-progress buckets (useful for tests and for reading the
@@ -80,6 +94,10 @@ public struct MetricSeries: Sendable {
         if let acc = minuteAccumulator {
             oneMinuteBuffer.append(Self.sample(from: acc, interval: Self.oneMinuteInterval))
             minuteAccumulator = nil
+        }
+        if let acc = fiveMinuteAccumulator {
+            fiveMinuteBuffer.append(Self.sample(from: acc, interval: Self.fiveMinuteInterval))
+            fiveMinuteAccumulator = nil
         }
     }
 
@@ -196,6 +214,42 @@ public final class HistoryStore {
         case .fair: return 1
         case .serious: return 2
         case .critical: return 3
+        }
+    }
+
+    /// All series keyed by a stable name (used by SQLite history persistence).
+    public func fiveMinuteSeries() -> [(name: String, series: MetricSeries)] {
+        [
+            ("cpuTotal", cpuTotal), ("heatTierLoad", heatTierLoad),
+            ("memoryUsed", memoryUsed), ("memoryCompressed", memoryCompressed),
+            ("memoryPressure", memoryPressure), ("swapUsed", swapUsed),
+            ("hottestDie", hottestDie), ("thermalState", thermalState),
+            ("diskAvailable", diskAvailable), ("dockerImageUsed", dockerImageUsed),
+            ("diskReadRate", diskReadRate), ("diskWriteRate", diskWriteRate),
+            ("networkRxRate", networkRxRate), ("networkTxRate", networkTxRate),
+            ("batteryPercent", batteryPercent), ("chargingWatts", chargingWatts),
+        ]
+    }
+
+    public func restoreFiveMinuteRollups(named name: String, _ rollups: [RollupSample]) {
+        switch name {
+        case "cpuTotal": cpuTotal.restoreFiveMinuteRollups(rollups)
+        case "heatTierLoad": heatTierLoad.restoreFiveMinuteRollups(rollups)
+        case "memoryUsed": memoryUsed.restoreFiveMinuteRollups(rollups)
+        case "memoryCompressed": memoryCompressed.restoreFiveMinuteRollups(rollups)
+        case "memoryPressure": memoryPressure.restoreFiveMinuteRollups(rollups)
+        case "swapUsed": swapUsed.restoreFiveMinuteRollups(rollups)
+        case "hottestDie": hottestDie.restoreFiveMinuteRollups(rollups)
+        case "thermalState": thermalState.restoreFiveMinuteRollups(rollups)
+        case "diskAvailable": diskAvailable.restoreFiveMinuteRollups(rollups)
+        case "dockerImageUsed": dockerImageUsed.restoreFiveMinuteRollups(rollups)
+        case "diskReadRate": diskReadRate.restoreFiveMinuteRollups(rollups)
+        case "diskWriteRate": diskWriteRate.restoreFiveMinuteRollups(rollups)
+        case "networkRxRate": networkRxRate.restoreFiveMinuteRollups(rollups)
+        case "networkTxRate": networkTxRate.restoreFiveMinuteRollups(rollups)
+        case "batteryPercent": batteryPercent.restoreFiveMinuteRollups(rollups)
+        case "chargingWatts": chargingWatts.restoreFiveMinuteRollups(rollups)
+        default: break
         }
     }
 }

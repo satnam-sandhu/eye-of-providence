@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.2.5)
+## Features (v0.3.0)
 
 ### Menu bar & popover
 
@@ -142,7 +142,7 @@ The build script ad-hoc signs the bundle (required for a menu bar item). On firs
 ## Privacy & footprint
 
 - **No telemetry, no network access.** The only socket the app talks to is the local Docker Engine Unix socket. No update checker.
-- **No disk writes** for history: 1 s samples (last 10 min), 10 s rollups (6 h) and 60 s rollups (24 h) live in fixed-size in-memory ring buffers (a couple of MB). History resets on quit.
+- **History storage**: 1 s samples (last 10 min), 10 s rollups (6 h), 60 s rollups (24 h) and 5-minute rollups (7 days) live in fixed-size in-memory ring buffers (a few MB). **Completed 5-minute rollups and alert events are persisted to a small SQLite database** at `~/Library/Application Support/Eye of Providence/history.sqlite` (WAL mode; 30-day retention on disk, last 7 days loaded into memory at launch) so the `7d` range and alert history survive restarts. Delete that file to reset persisted history. Finer-grained 1 s / 10 s / 60 s history still resets on quit.
 - **No sudo, no privileged helper, no kernel extension.**
 
 Measured on a MacBook Air M5 (16 GB, macOS 27.2.1), display awake, fresh process:
@@ -275,7 +275,7 @@ Development hooks (environment variables when launching the app binary):
 
 ### v0.3 — history & insight
 
-- [ ] **Optional SQLite persistence** — keep 7–30 days of rollups + events (off by default, ~1 MB/day) for "what pegged the CPU at 2 pm yesterday?"; chart range picker gains `7d`.
+- [x] **SQLite history persistence** — completed 5-minute rollups and alert events are stored in `~/Library/Application Support/Eye of Providence/history.sqlite` (30-day retention on disk, last 7 days loaded into memory); the chart range picker gained **7d**.
 - [ ] **Process explorer** — searchable/sortable process table with per-app grouping, 1 m / 5 m averages and per-process disk I/O; keep it inside CPU/Memory or as an optional section.
 - [ ] **Safe actions from culprits** — opt-in "Quit app" / "Stop container" / "Pause container" with confirmation (never default; monitor-first philosophy).
 - [ ] **Session reports** — export a thermal/CPU/memory summary for a time window (useful for "why did my battery drain during that test run?").
@@ -306,7 +306,7 @@ Development hooks (environment variables when launching the app binary):
 ## Known limitations
 
 - **Private APIs can drift.** macOS 27 already froze the public IOReport energy channels (which is why v0.1 does not show per-rail CPU/GPU watts). Every private read goes through runtime lookup and optional values.
-- **History is in memory** — quitting resets charts and events; long history arrives with v0.3's optional SQLite log.
+- **Fine-grained history is in memory** — 1 s / 10 s / 60 s charts reset on quit; only 5-minute rollups (7 days in-app, 30 days on disk) and alert events persist in SQLite for the `7d` range.
 - **Interactive footprint peaks higher than idle**: menu-bar idle is 22–23 MB, ≈ 33 MB after the popover has been opened once, and around 60–85 MB while the popover, dashboard or Settings window is being rendered (closed windows release their views). Settings → About shows the *typical* self CPU (median of recent ticks) next to the *last tick*, because the tick that opens a window always includes that window's render cost. Diagnostics copied from the app exclude the app itself from the top-process lists and state both numbers.
 - **Ad-hoc signed.** Built locally it runs fine; a copy downloaded from the internet needs right-click → Open (until v1.0 notarization). "Launch at login" may refuse an app running from `dist/`; install to `/Applications` first.
 - **Die temperature is silicon, not chassis.** The app headlines the typical CPU die temperature (mean of the hotter half of the die sensors) rather than the single hottest diode, and lets macOS `thermalState` lead the "high" signal. Fanless die thresholds are 82 °C elevated / 100 °C high (fanned: 90 / 104 °C), first-pass values calibrated against one M5 Air; expect tuning on other chips.

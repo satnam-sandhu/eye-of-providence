@@ -6,6 +6,7 @@ public enum ChartRange: String, CaseIterable, Identifiable, Sendable {
     case oneHour
     case sixHours
     case twentyFourHours
+    case sevenDays
 
     public var id: String { rawValue }
 
@@ -15,6 +16,7 @@ public enum ChartRange: String, CaseIterable, Identifiable, Sendable {
         case .oneHour: return "1h"
         case .sixHours: return "6h"
         case .twentyFourHours: return "24h"
+        case .sevenDays: return "7d"
         }
     }
 
@@ -24,6 +26,7 @@ public enum ChartRange: String, CaseIterable, Identifiable, Sendable {
         case .oneHour: return 3600
         case .sixHours: return 21_600
         case .twentyFourHours: return 86_400
+        case .sevenDays: return 604_800
         }
     }
 }
@@ -62,6 +65,10 @@ extension MetricSeries {
         case .twentyFourHours:
             return oneMinuteRollups
                 .filter { $0.bucketStart >= now - range.seconds && $0.bucketStart <= now + MetricSeries.oneMinuteInterval }
+                .map { TimedValue(time: $0.bucketStart, value: $0.mean) }
+        case .sevenDays:
+            return fiveMinuteRollups
+                .filter { $0.bucketStart >= now - range.seconds && $0.bucketStart <= now + MetricSeries.fiveMinuteInterval }
                 .map { TimedValue(time: $0.bucketStart, value: $0.mean) }
         }
     }

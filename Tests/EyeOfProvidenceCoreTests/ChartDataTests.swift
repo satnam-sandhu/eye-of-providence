@@ -118,10 +118,57 @@ struct ChartDataTests {
 
     @Test("ChartRange metadata")
     func rangeMetadata() {
-        #expect(ChartRange.allCases.map(\.title) == ["5m", "1h", "6h", "24h"])
+        #expect(ChartRange.allCases.map(\.title) == ["5m", "1h", "6h", "24h", "7d"])
         #expect(ChartRange.fiveMinutes.seconds == 300)
         #expect(ChartRange.oneHour.seconds == 3600)
         #expect(ChartRange.sixHours.seconds == 21_600)
         #expect(ChartRange.twentyFourHours.seconds == 86_400)
+        #expect(ChartRange.sevenDays.seconds == 604_800)
+    }
+
+    @Test("7d range reads 5-minute rollups; ring holds 7 days (2016 buckets)")
+    func sevenDayRange() {
+        var series = MetricSeries()
+        for step in 0..<(8 * 288) {
+            series.record(Double(step), at: Double(step) * 300.0)
+        }
+        series.flush()
+        let now = Double(8 * 288 - 1) * 300.0
+        let week = series.chartValues(for: .sevenDays, endingAt: now)
+        #expect(week.count <= MetricSeries.fiveMinuteCapacity)
+        #expect(week.count == 2016)
+        #expect(week.allSatisfy { $0.time >= now - 604_800 })
+    }
+
+    @Test("SQLite history store round-trips 5-minute rollups and events")
+    func sqliteRoundTrip() throws {
+        let path = NSTemporaryDirectory() + "eop-history-test-\(UUID().uuidString).sqlite"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let db = try #require(HistoryDatabase(path: path))
+
+        let store = HistoryStore()
+        for t in stride(from: 0.0, through: 899.0, by: 10.0) {
+            store.cpuTotal.record(t, at: t)
+        }
+        var watermarks: [String: TimeInterval] = [:]
+        let uptimeNow = 901.0
+        let wallNow = 1_800_000_000.0
+        db.saveNewRollups(store: store, uptimeNow: uptimeNow, wallNow: wallNow, lastSaved: &watermarks)
+        #expect(watermarks["cpuTotal"] != nil)
+        let previous = watermarks["cpuTotal"]
+        db.saveNewRollups(store: store, uptimeNow: uptimeNow, wallNow: wallNow, lastSaved: &watermarks)
+        #expect(watermarks["cpuTotal"] == previous)
+
+        let loaded = db.loadRollups(since: wallNow - 604_800)
+        let cpu = try #require(loaded["cpuTotal"])
+        #expect(cpu.count == 2)
+        #expect(cpu[0].count == 30)
+
+        let events = [
+            AlertEvent(id: "e1", rule: .memoryPressure, title: "Warning", body: "swap", level: .elevated, firedAt: 100, clearedAt: 200),
+            AlertEvent(id: "e2", rule: .cpuCulprit, title: "CPU", body: "busy", level: .high, firedAt: 300, clearedAt: nil),
+        ]
+        db.replaceEvents(events)
+        #expect(db.loadEvents() == events)
     }
 }

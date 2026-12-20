@@ -18,7 +18,8 @@ let package = Package(
         ),
         .target(
             name: "EyeOfProvidenceCore",
-            dependencies: ["CPrivateSensors"]
+            dependencies: ["CPrivateSensors"],
+            linkerSettings: [.linkedLibrary("sqlite3")]
         ),
         .executableTarget(
             name: "EyeOfProvidenceApp",

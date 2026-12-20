@@ -286,9 +286,16 @@ public final class AlertEngine {
         )
     }
 
-    /// Recent events, newest first (for the settings list and the M5 Overview strip).
+    /// Recent events, newest first (for the settings list and the Overview strip).
     public func recentEvents(limit: Int = 5) -> [AlertEvent] {
         Array(events.reversed().prefix(limit))
+    }
+
+    /// Seeds events restored from disk (kept oldest first, capped).
+    public func restoreEvents(_ restored: [AlertEvent]) {
+        let existingIDs = Set(events.map(\.id))
+        let merged = (restored.filter { !existingIDs.contains($0.id) } + events).sorted { $0.firedAt < $1.firedAt }
+        events = Array(merged.suffix(maxEvents))
     }
 
     // MARK: - Conditions
