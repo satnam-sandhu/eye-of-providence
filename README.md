@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.3.8)
+## Features (v1.0.0-rc.1)
 
 ### Menu bar & popover
 
@@ -314,6 +314,17 @@ Development hooks (environment variables when launching the app binary):
 - **Die temperature is silicon, not chassis.** The app headlines the typical CPU die temperature (mean of the hotter half of the die sensors) rather than the single hottest diode, and lets macOS `thermalState` lead the "high" signal. Fanless die thresholds are 82 °C elevated / 100 °C high (fanned: 90 / 104 °C), first-pass values calibrated against one M5 Air; expect tuning on other chips.
 - **No disk I/O throughput yet**, and network per-process is intentionally out of scope (would need private APIs).
 - **Only verified on MacBook Air M5 / macOS 27.2.1** so far; M1 probe run pending.
+
+## v1.0 readiness
+
+Done: feature-complete v0.3 line (history persistence, 7d range, session report, confirmed actions, pinned group, process explorer with averages, numeric thermal override), 113 tests, GitHub Actions CI, stable release asset name for the one-line installer, changelog.
+
+Needs external credentials / follow-up before a final `v1.0.0` tag:
+- **Developer ID signing + notarization** — requires an Apple Developer ID certificate and notary credentials; the build currently ad-hoc signs and the installer strips quarantine. Once credentials exist: `codesign --options runtime --sign "Developer ID Application: …"`, `xcrun notarytool submit`, `xcrun stapler staple`.
+- **Sparkle auto-updates** — add the SPM dependency + EdDSA-signed appcast fed by GitHub Releases (opt-in).
+- **Homebrew cask** — submit a cask to a homebrew tap pointing at the notarized zip.
+- **Per-rail CPU/GPU/ANE power** — blocked by macOS 27's IOReport entitlement for public energy counters; optional AppleCLPC research.
+- **Automatic per-chip threshold calibration** — needs `eye-probe --json` reports from more M-series chips (M1–M4, Pro/Max/Ultra); the manual fanless/fanned profile + numeric override cover calibration meanwhile.
 
 ## Contributing
 
