@@ -16,7 +16,7 @@ public enum DockerResponseParser {
         let raw = try JSONDecoder().decode([RawContainer].self, from: data)
         return raw.compactMap { item in
             let state = (item.State ?? "").lowercased()
-            guard state.isEmpty || state == "running" else { return nil }
+            guard state.isEmpty || state == "running" || state == "paused" else { return nil }
             let labels = item.Labels ?? [:]
             let service = labels["com.docker.compose.service"].flatMap { $0.isEmpty ? nil : $0 }
             let project = labels["com.docker.compose.project"].flatMap { $0.isEmpty ? nil : $0 }
@@ -156,6 +156,25 @@ public final class DockerClient {
             _ = try http.post(path, timeout: TimeInterval(timeoutSeconds + 15))
         } catch UnixHTTPError.status(304) {
             // Already stopped — treat as success.
+        }
+    }
+
+    /// Opt-in action: freeze all processes in a container (cgroup freezer).
+    /// Only called after explicit user confirmation.
+    public func pauseContainer(id: String) throws {
+        do {
+            _ = try http.post("/containers/\(id)/pause", timeout: 10)
+        } catch UnixHTTPError.status(304) {
+            // Already paused.
+        }
+    }
+
+    /// Opt-in action: resume a paused container.
+    public func unpauseContainer(id: String) throws {
+        do {
+            _ = try http.post("/containers/\(id)/unpause", timeout: 10)
+        } catch UnixHTTPError.status(304) {
+            // Not paused.
         }
     }
 

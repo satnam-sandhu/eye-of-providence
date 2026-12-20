@@ -99,6 +99,27 @@ final class DockerService: ObservableObject {
         return error
     }
 
+    /// Opt-in action: pause or resume a container off the main thread.
+    /// Returns nil on success or an error description.
+    func setContainerPaused(id: String, paused: Bool) async -> String? {
+        guard let path = socketPath else { return "Docker is not connected." }
+        let error: String? = await Task.detached(priority: .userInitiated) {
+            do {
+                let client = DockerClient(socketPath: path)
+                if paused {
+                    try client.pauseContainer(id: id)
+                } else {
+                    try client.unpauseContainer(id: id)
+                }
+                return nil
+            } catch {
+                return String(describing: error)
+            }
+        }.value
+        if error == nil, let client { refreshContainers(using: client) }
+        return error
+    }
+
     /// Refreshes the container list immediately (e.g. after an action).
     func refreshNow() {
         if let client { refreshContainers(using: client) }
@@ -122,15 +143,17 @@ final class DockerService: ObservableObject {
                     lastInfoRefresh = now
                 }
             }
-            let liveIDs = Set(list.map(\.id))
+            // Paused containers stay in the list (so they can be resumed) but
+            // their stats streams are closed.
+            let streamingIDs = Set(list.filter { $0.state != "paused" }.map(\.id))
 
-            for (id, stream) in streams where !liveIDs.contains(id) {
+            for (id, stream) in streams where !streamingIDs.contains(id) {
                 stream.stop()
                 streams[id] = nil
                 statsByContainerID[id] = nil
                 cpuSamples[id] = nil
             }
-            for container in list where streams[container.id] == nil {
+            for container in list where container.state != "paused" && streams[container.id] == nil {
                 let stream = DockerStatsStream(
                     socketPath: client.socketPath,
                     containerID: container.id,
@@ -204,7 +227,8 @@ final class DockerService: ObservableObject {
                 id: info.id,
                 name: info.displayName,
                 cpuPercent: averageCPU(for: info.id, at: now),
-                memoryBytes: stats?.memoryBytes ?? 0
+                memoryBytes: stats?.memoryBytes ?? 0,
+                isPaused: info.state == "paused"
             )
         }
         .sorted { lhs, rhs in

@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.3.2)
+## Features (v0.3.3)
 
 ### Menu bar & popover
 
@@ -127,7 +127,7 @@ The build script ad-hoc signs the bundle (required for a menu bar item). On firs
 
 - **Left-click** the `●` item to open the popover. **Right-click** for Pause sampling, Pause alerts for 1 hour, Settings and Quit.
 - **Click any tile in the popover** (CPU, Memory, Thermal, Disk) to open the Dashboard on that section; the footer link opens Overview.
-- **Opt-in actions (right-click, always confirmed)**: right-click a container row under the Docker VM → **Stop Container…** (Docker `POST /containers/{id}/stop?t=20`, graceful SIGTERM); right-click an app row in Top Consumers → **Quit “App”…** (asks the app to quit normally like ⌘Q). Nothing ever happens without the confirmation dialog; Docker VM/system rows have no quit action.
+- **Opt-in actions (right-click, always confirmed)**: right-click a container row under the Docker VM → **Pause Container…** / **Resume Container…** (Docker `POST /containers/{id}/pause|unpause`; paused containers stay listed as `· paused` with their stats streams closed until resumed) or **Stop Container…** (Docker `POST /containers/{id}/stop?t=20`, graceful SIGTERM); right-click an app row in Top Consumers → **Quit “App”…** (asks the app to quit normally like ⌘Q). Nothing ever happens without the confirmation dialog; Docker VM/system rows have no quit action.
 - The popover samples at 1 s while open and 5 s when only the menu bar is visible (Responsive: 0.5 s / 3 s). Sampling pauses while the display sleeps, and optionally in Low Power Mode.
 - **Open Dashboard** at the bottom of the popover opens the window; closing it leaves the menu bar agent running.
 - Verify notifications anytime with **Settings → Alerts → Send test alert**.
@@ -278,7 +278,7 @@ Development hooks (environment variables when launching the app binary):
 
 - [x] **SQLite history persistence** — completed 5-minute rollups and alert events are stored in `~/Library/Application Support/Eye of Providence/history.sqlite` (30-day retention on disk, last 7 days loaded into memory); the chart range picker gained **7d**.
 - [ ] **Process explorer** — searchable/sortable process table with per-app grouping, 1 m / 5 m averages and per-process disk I/O; keep it inside CPU/Memory or as an optional section.
-- [x] **Safe actions from culprits** — right-click → Stop Container… (Docker stop, graceful, confirmation dialog) on container rows; right-click → Quit App… (normal terminate, confirmation) on host app rows. Never automatic. Pausing containers is still open.
+- [x] **Safe actions from culprits** — right-click → Pause/Resume Container…, Stop Container… (confirmation dialog, Docker pause/unpause/stop) on container rows; right-click → Quit App… (normal terminate, confirmation) on host app rows. Never automatic.
 - [x] **Session report** — Settings → About → **Copy 1 h report** copies a plain-text summary of the last hour from history: min / mean / max for CPU total, heat tier, memory used, compressed memory, swap, CPU die temperature, disk free, disk write and network download, plus alerts that fired in the window and the current verdict.
 - [ ] **Smarter culprit grouping** — pinned process groups (e.g. a compose project, an editor + language servers, a browser) so the verdict can say "Helix stack: 380% for 6 min".
 

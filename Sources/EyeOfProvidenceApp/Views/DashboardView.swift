@@ -185,6 +185,9 @@ private struct OverviewSection: View {
                         culprits: model.culprits,
                         logicalCores: model.topology.logicalCores,
                         onStopContainer: { child in model.confirmAndStopContainer(id: child.id, name: child.name) },
+                        onTogglePauseContainer: { child in
+                            model.confirmAndSetContainerPaused(id: child.id, name: child.name, paused: !child.isPaused)
+                        },
                         onQuitApp: { culprit in model.confirmAndQuitApp(culprit: culprit) }
                     )
                 }
@@ -385,6 +388,9 @@ private struct CPUSection: View {
                     culprits: model.culprits,
                     logicalCores: model.topology.logicalCores,
                     onStopContainer: { child in model.confirmAndStopContainer(id: child.id, name: child.name) },
+                    onTogglePauseContainer: { child in
+                        model.confirmAndSetContainerPaused(id: child.id, name: child.name, paused: !child.isPaused)
+                    },
                     onQuitApp: { culprit in model.confirmAndQuitApp(culprit: culprit) }
                 )
             }

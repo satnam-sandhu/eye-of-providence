@@ -561,6 +561,31 @@ final class MonitorModel: ObservableObject {
         }
     }
 
+    /// Asks for confirmation, then pauses or resumes a Docker container.
+    func confirmAndSetContainerPaused(id: String, name: String, paused: Bool) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = paused ? "Pause container “\(name)”?" : "Resume container “\(name)”?"
+        alert.informativeText = paused
+            ? "Docker freezes all processes in the container. Network connections stay open and may time out; resume it from the same menu."
+            : "Docker resumes the container's frozen processes."
+        alert.addButton(withTitle: paused ? "Pause Container" : "Resume Container")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let error = await self.docker.setContainerPaused(id: id, paused: paused) {
+                let failure = NSAlert()
+                failure.alertStyle = .warning
+                failure.messageText = paused ? "Could not pause “\(name)”" : "Could not resume “\(name)”"
+                failure.informativeText = error
+                failure.addButton(withTitle: "OK")
+                failure.runModal()
+            }
+        }
+    }
+
     /// Asks for confirmation, then quits the app behind a top-consumer row.
     func confirmAndQuitApp(culprit: RankedCulprit) {
         let application: NSRunningApplication?

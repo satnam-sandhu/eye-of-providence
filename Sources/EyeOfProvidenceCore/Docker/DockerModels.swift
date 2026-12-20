@@ -79,11 +79,13 @@ public struct CulpritChild: Sendable, Equatable, Identifiable {
     public let name: String
     public let cpuPercent: Double
     public let memoryBytes: UInt64
+    public let isPaused: Bool
 
-    public init(id: String, name: String, cpuPercent: Double, memoryBytes: UInt64) {
+    public init(id: String, name: String, cpuPercent: Double, memoryBytes: UInt64, isPaused: Bool = false) {
         self.id = id
         self.name = name
         self.cpuPercent = cpuPercent
         self.memoryBytes = memoryBytes
+        self.isPaused = isPaused
     }
 }
