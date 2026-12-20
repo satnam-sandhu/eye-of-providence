@@ -179,6 +179,36 @@ struct VerdictBuilderTests {
         #expect(memoryWins.text.hasPrefix("Sluggish risk: memory pressure critical"))
     }
 
+    @Test("Memory warning outranks a cool-die fair thermal state, but a hot die still leads")
+    func warmVsMemoryPriority() {
+        let warmFairCool = Fixtures.snapshot(
+            memory: Fixtures.memory(pressure: .warning, swapUsedGiB: 4.5),
+            thermal: Fixtures.thermal(state: .fair, die: 60.7)
+        )
+        let memoryWins = VerdictBuilder().make(
+            at: 0,
+            snapshot: warmFairCool,
+            statuses: Fixtures.statuses(memory: .elevated, thermal: .elevated),
+            heatTierPercent: 48,
+            topCulprit: Fixtures.culprit(id: "chrome", name: "Google Chrome", cpu: 66.0)
+        )
+        #expect(memoryWins.text == "Sluggish risk: memory pressure warning · swap 4.5 GB")
+        #expect(memoryWins.level == .elevated)
+
+        let warmFairHot = Fixtures.snapshot(
+            memory: Fixtures.memory(pressure: .warning, swapUsedGiB: 4.5),
+            thermal: Fixtures.thermal(state: .fair, die: 88)
+        )
+        let warmWins = VerdictBuilder().make(
+            at: 0,
+            snapshot: warmFairHot,
+            statuses: Fixtures.statuses(memory: .elevated, thermal: .elevated),
+            heatTierPercent: 75,
+            topCulprit: Fixtures.culprit(id: "chrome", name: "Google Chrome", cpu: 66.0)
+        )
+        #expect(warmWins.text == "Warm: Google Chrome 66%")
+    }
+
     @Test("All-good state names the top consumer above 2% or counts quiet time")
     func allGood() {
         let builder = VerdictBuilder()

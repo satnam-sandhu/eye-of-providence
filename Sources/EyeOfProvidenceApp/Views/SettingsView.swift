@@ -186,19 +186,27 @@ struct SettingsView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 if let usage = model.snapshot?.selfUsage {
+                    let typical = model.typicalSelfCPUPercent ?? usage.cpuPercent
                     Text(String(
-                        format: "%.2f%% of one core · %.1f MB footprint",
-                        usage.cpuPercent,
+                        format: "%.2f%% typical CPU · %.1f MB footprint",
+                        typical,
                         Double(usage.footprintBytes) / 1_048_576.0
                     ))
                     .font(.system(size: 13, weight: .medium))
                     .monospacedDigit()
+                    Text(String(
+                        format: "Last tick: %.2f%% · typical is the median of recent ticks; the last tick includes any window or popover you just opened. Footprint is higher while windows are open.",
+                        usage.cpuPercent
+                    ))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text("Waiting for first sample…")
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                 }
-                Text("Steady-state budget: under 0.5% CPU in the menu bar and under 30 MB footprint. Popover open peaks higher while you are looking at it.")
+                Text("Steady-state budget: under 0.5% CPU in the menu bar and under 30 MB footprint with windows closed. Interactive surfaces (popover, dashboard, Settings) peak higher while open.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

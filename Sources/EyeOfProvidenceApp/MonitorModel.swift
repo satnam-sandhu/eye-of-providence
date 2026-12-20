@@ -163,6 +163,7 @@ final class MonitorModel: ObservableObject {
     private var sensorDiagnostics: SensorDiagnostics?
     private var bannerAlertExpiresAt: TimeInterval = 0
     private var observers: [NSObjectProtocol] = []
+    private var recentSelfCPU: [Double] = []
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -442,6 +443,10 @@ final class MonitorModel: ObservableObject {
             thermalC: thermalValues,
             diskFreeGB: diskValues
         )
+        if let usage = snap.selfUsage {
+            recentSelfCPU.append(usage.cpuPercent)
+            if recentSelfCPU.count > 12 { recentSelfCPU.removeFirst(recentSelfCPU.count - 12) }
+        }
         sensorDiagnostics = engine.sensorDiagnostics(from: snap)
         snapshot = snap
         publishMenuBar()
@@ -660,21 +665,48 @@ final class MonitorModel: ObservableObject {
 
     // MARK: - Diagnostics
 
+    /// Median CPU% of the last (up to) 12 ticks — a steadier estimate than the
+    /// single last interval, which is inflated whenever a window or the popover
+    /// was just opened.
+    var typicalSelfCPUPercent: Double? {
+        guard !recentSelfCPU.isEmpty else { return snapshot?.selfUsage?.cpuPercent }
+        let sorted = recentSelfCPU.sorted()
+        let middle = sorted.count / 2
+        if sorted.count % 2 == 0 {
+            return (sorted[middle - 1] + sorted[middle]) / 2.0
+        }
+        return sorted[middle]
+    }
+
     func diagnosticsText() -> String {
         guard let snapshot else { return "Eye of Providence — no sample yet." }
+        let usage = snapshot.selfUsage
+        let typicalCPU = typicalSelfCPUPercent ?? usage?.cpuPercent ?? 0
+        let footprintMB = Double(usage?.footprintBytes ?? 0) / 1_048_576.0
+        var notes = [
+            "Copied from Eye of Providence (Settings → About).",
+            "Verdict: \(verdict.text)",
+            "Self-overhead: \(String(format: "%.2f", typicalCPU))% typical CPU (median of recent ticks) · \(String(format: "%.2f", usage?.cpuPercent ?? 0))% last tick (includes opening the popover/Settings) · \(String(format: "%.1f", footprintMB)) MB footprint (higher while windows are open)",
+            "Docker: \(dockerAvailable ? "\(dockerEngineLabel) · \(dockerContainerCount) containers" : "not detected")",
+        ]
+        if !docker.cpuSamples.isEmpty {
+            let names = docker.culpritChildren().prefix(4).map { "\($0.name) \(Formatters.cpuPercent($0.cpuPercent))" }
+            notes.append("Containers (1 min avg CPU): \(names.joined(separator: ", "))")
+        }
         let report = ProbeReport(
-            milestone: "M5",
+            tool: "Eye of Providence",
+            milestone: "v\(Self.shortVersion) diagnostics",
             topology: engine.topology,
             privateSensorCapabilities: PrivateSensors.capabilities,
-            notes: [
-                "Copied from Eye of Providence (Settings → About).",
-                "Verdict: \(verdict.text)",
-                "Docker: \(dockerAvailable ? "\(dockerEngineLabel) · \(dockerContainerCount) containers" : "not detected")",
-            ],
+            notes: notes,
             sensors: sensorDiagnostics,
-            sample: SampleReport(snapshot: snapshot),
+            sample: SampleReport(snapshot: snapshot, excludingPID: getpid()),
             watch: nil
         )
         return report.textDescription()
+    }
+
+    private static var shortVersion: String {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "dev"
     }
 }

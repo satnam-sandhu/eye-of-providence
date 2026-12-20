@@ -31,11 +31,11 @@ final class DockerService: ObservableObject {
     // Rolling per-container CPU samples (one per stream message, ~1 Hz) so the
     // container rows show the same 1-minute average as host rows instead of a
     // noisy 1-second burst.
-    private struct CPUSample {
+    struct CPUSample {
         let time: TimeInterval
         let cpuPercent: Double
     }
-    private var cpuSamples: [String: [CPUSample]] = [:]
+    private(set) var cpuSamples: [String: [CPUSample]] = [:]
     private let averageWindow: TimeInterval = 60
     private let sampleRetention: TimeInterval = 300
 

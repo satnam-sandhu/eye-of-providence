@@ -37,7 +37,9 @@ public struct SampleReport: Sendable, Codable {
     public let selfUsage: SelfUsage?
     public let network: NetworkSample?
 
-    public init(snapshot: MetricsSnapshot, topCPU: Int = 8, topMemory: Int = 5) {
+    /// `excludingPID` drops one process (e.g. the app itself) from the top
+    /// lists so diagnostics copied from the app don't list the app as a culprit.
+    public init(snapshot: MetricsSnapshot, topCPU: Int = 8, topMemory: Int = 5, excludingPID: Int32? = nil) {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         self.timestamp = formatter.string(from: snapshot.timestamp)
@@ -47,8 +49,16 @@ public struct SampleReport: Sendable, Codable {
         self.thermal = snapshot.thermal
         self.disk = snapshot.disk
         self.battery = snapshot.battery
-        self.topCPU = snapshot.topByCPU(topCPU)
-        self.topMemory = snapshot.topByMemory(topMemory)
+        let processes = excludingPID.map { pid in snapshot.processes.filter { $0.pid != pid } } ?? snapshot.processes
+        let rankedCPU = processes
+            .filter { $0.cpuPercent >= 0.05 }
+            .sorted { $0.cpuPercent != $1.cpuPercent ? $0.cpuPercent > $1.cpuPercent : $0.residentBytes > $1.residentBytes }
+            .prefix(topCPU)
+        let rankedMemory = processes
+            .sorted { $0.residentBytes != $1.residentBytes ? $0.residentBytes > $1.residentBytes : $0.cpuPercent > $1.cpuPercent }
+            .prefix(topMemory)
+        self.topCPU = Array(rankedCPU)
+        self.topMemory = Array(rankedMemory)
         self.selfUsage = snapshot.selfUsage
         self.network = snapshot.network
     }

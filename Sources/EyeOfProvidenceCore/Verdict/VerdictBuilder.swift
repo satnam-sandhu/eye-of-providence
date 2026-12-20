@@ -64,21 +64,31 @@ public final class VerdictBuilder {
             return Verdict(text: parts.joined(separator: " "), level: .high)
         }
 
-        // 2. Thermal elevated (warm)
-        if statuses.thermal.level == .elevated {
+        // "Warm" only leads when the die is actually hot. A `fair` thermal
+        // state with a cool die is routine under load, so real memory pressure
+        // outranks it in the verdict.
+        let die = snapshot.thermal.temperature?.typicalDieC
+        let dieIsHot = (die ?? 0) >= 85
+
+        func warmVerdict() -> Verdict {
             if let phrase = culpritPhrase() {
                 var text = "Warm: \(phrase)"
                 if charging { text += " · charging" }
                 return Verdict(text: text, level: .elevated)
             }
             var text: String
-            if let die = snapshot.thermal.temperature?.typicalDieC {
+            if let die {
                 text = "Warm: \(Formatters.temperature(die))"
             } else {
                 text = "Warm: thermal state \(snapshot.thermal.state.displayName.lowercased())"
             }
             if charging { text += " · charging" }
             return Verdict(text: text, level: .elevated)
+        }
+
+        // 2. Thermal elevated with a genuinely hot die
+        if statuses.thermal.level == .elevated, dieIsHot {
+            return warmVerdict()
         }
 
         // 3. Memory critical
@@ -97,12 +107,17 @@ public final class VerdictBuilder {
             )
         }
 
-        // 5. Memory warning
+        // 5. Memory warning (outranks a cool-die `fair` thermal state)
         if statuses.memory.level == .elevated {
             return Verdict(text: memoryText(prefix: "Sluggish risk: memory pressure warning", memory: memory), level: .elevated)
         }
 
-        // 6. Disk tight
+        // 6. Thermal elevated with a cool die (routine `fair` state)
+        if statuses.thermal.level == .elevated {
+            return warmVerdict()
+        }
+
+        // 7. Disk tight
         if statuses.disk.level != .normal {
             var text = "Disk tight: \(Formatters.diskGB(snapshot.disk.availableBytes)) free"
             if let docker = snapshot.disk.dockerImageBytes {
@@ -111,7 +126,7 @@ public final class VerdictBuilder {
             return Verdict(text: text, level: statuses.disk.level)
         }
 
-        // 7. All good
+        // 8. All good
         dominantCulpritID = nil
         if let culprit {
             quietSince = nil

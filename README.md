@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.1.4)
+## Features (v0.1.5)
 
 ### Menu bar & popover
 
@@ -301,7 +301,7 @@ Development hooks (environment variables when launching the app binary):
 
 - **Private APIs can drift.** macOS 27 already froze the public IOReport energy channels (which is why v0.1 does not show per-rail CPU/GPU watts). Every private read goes through runtime lookup and optional values.
 - **History is in memory** — quitting resets charts and events; long history arrives with v0.3's optional SQLite log.
-- **Popover-open footprint peaks around 60–66 MB** — menu-bar idle is 22–23 MB (≈ 33 MB after the popover has been opened once, as SwiftUI/AppKit caches stay warm).
+- **Interactive footprint peaks higher than idle**: menu-bar idle is 22–23 MB, ≈ 33 MB after the popover has been opened once, and around 60–85 MB while the popover, dashboard or Settings window is being rendered (closed windows release their views). Settings → About shows the *typical* self CPU (median of recent ticks) next to the *last tick*, because the tick that opens a window always includes that window's render cost. Diagnostics copied from the app exclude the app itself from the top-process lists and state both numbers.
 - **Ad-hoc signed.** Built locally it runs fine; a copy downloaded from the internet needs right-click → Open (until v1.0 notarization). "Launch at login" may refuse an app running from `dist/`; install to `/Applications` first.
 - **Die temperature is silicon, not chassis.** The app headlines the typical CPU die temperature (mean of the hotter half of the die sensors) rather than the single hottest diode, and lets macOS `thermalState` lead the "high" signal. Fanless die thresholds are 82 °C elevated / 100 °C high (fanned: 90 / 104 °C), first-pass values calibrated against one M5 Air; expect tuning on other chips.
 - **No disk I/O throughput yet**, and network per-process is intentionally out of scope (would need private APIs).
