@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.1.5)
+## Features (v0.1.6)
 
 ### Menu bar & popover
 
@@ -70,7 +70,7 @@ Eye of Providence does:
 
 - **Overview** — verdict banner, four tiles, recent events, top consumers.
 - **CPU** — total / heat-tier / load-average cards, total-CPU and heat-tier charts, **per-core bars grouped by performance cluster** (tier names and core counts come from the kernel), top consumers.
-- **Memory** — pressure / used / compressed / swap cards; charts for memory used, swap, compressed and pressure state; top memory processes.
+- **Memory** — pressure / used / compressed / swap cards; charts for memory used, swap, compressed and pressure state; **Memory leaders** grouped by app and ranked by physical footprint (Docker's VM shows its reserved guest RAM, e.g. ~8.4 GB, not its much smaller RSS). Memory-pressure verdicts and alerts name the biggest holder: `Sluggish risk: memory pressure warning · swap 4.5 GB — biggest: Docker Desktop VM 8.2 GB`.
 - **Disk** — capacity bar, available / strict-free / Docker-image cards, free-space and Docker-image charts.
 - **Network** — host download/upload from 64-bit interface counters, rate charts, cumulative per-container network I/O from the Docker stats stream.
 - **Power & Thermal** — thermal state (`thermalState`, the primary heat signal), typical CPU die temperature (hotter-half mean; hottest single sensor, sensor count and source in the detail line), battery, charging watts, adapter watts, Low Power Mode, die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list.
@@ -135,6 +135,7 @@ The build script ad-hoc signs the bundle (required for a menu bar item). On firs
 - **CPU tile** (`CPU 38%`) is normalized **0–100% across all logical cores**, like Activity Monitor's overall CPU figure.
 - **Top Consumers, process rows, container rows, verdicts and alerts** use **100% = one fully busy core**, the same convention as Docker stats and Activity Monitor's per-process column. A 10-core M5 Air therefore tops out at **1,000%** — `clickhouse 616%` means ClickHouse is using about 6.2 of the 10 cores. Host groups and container children both show a **trailing 1-minute average**; hover the list for the unit reminder.
 - Docker's streaming stats occasionally jitter above the core count (e.g. 1,111% on a 10-core machine). The parser clamps the CPU ratio to the online vCPU count, so values can never exceed cores × 100%.
+- **Memory rows use physical footprint** (`ri_phys_footprint` — private + compressed + IOKit), the same figure Activity Monitor shows, not RSS. That matters for Docker's VM: ~2.3 GB RSS vs **~8.4 GB footprint** (its reserved guest RAM); container rows inside the Docker group show in-VM cgroup usage instead.
 - **Temperatures are °C** and measure **on-die silicon** (junction), not the aluminium chassis: 85–100 °C on the die under load is normal while macOS reports `thermalState` `fair`/`nominal` and the case feels only warm. The headline is the *typical* CPU die temperature (mean of the hotter half of the die sensors); the hottest single sensor, average, sensor count and source (SMC/HID) are in the tooltip and dashboard detail line. macOS `thermalState` is the primary throttling/heat signal.
 
 ## Privacy & footprint

@@ -65,6 +65,52 @@ public struct RankedCulprit: Sendable, Equatable, Identifiable {
     }
 }
 
+public extension CulpritTracker {
+    /// Groups processes by identity and ranks them by physical memory
+    /// footprint (the same grouping/icons as the CPU culprit list).
+    static func memoryLeaders(
+        processes: [ProcessSample],
+        identities: [Int32: ProcessIdentity],
+        limit: Int = 5
+    ) -> [RankedCulprit] {
+        struct Aggregate {
+            var memory: UInt64 = 0
+            var cpu: Double = 0
+            var count = 0
+            let name: String
+            var bundlePath: String?
+        }
+        var groups: [String: Aggregate] = [:]
+        for process in processes {
+            let identity = identities[process.pid] ?? .fallback(name: process.name)
+            var aggregate = groups[identity.groupID]
+                ?? Aggregate(name: identity.displayName, bundlePath: identity.bundlePath)
+            aggregate.memory &+= process.residentBytes
+            aggregate.cpu += process.cpuPercent
+            aggregate.count += 1
+            aggregate.bundlePath = identity.bundlePath ?? aggregate.bundlePath
+            groups[identity.groupID] = aggregate
+        }
+        return groups
+            .map { id, aggregate in
+                RankedCulprit(
+                    id: id,
+                    name: aggregate.name,
+                    bundlePath: aggregate.bundlePath,
+                    cpuPercent: aggregate.cpu,
+                    memoryBytes: aggregate.memory,
+                    processCount: aggregate.count
+                )
+            }
+            .sorted { lhs, rhs in
+                if lhs.memoryBytes != rhs.memoryBytes { return lhs.memoryBytes > rhs.memoryBytes }
+                return lhs.cpuPercent > rhs.cpuPercent
+            }
+            .prefix(limit)
+            .map { $0 }
+    }
+}
+
 /// Aggregates per-process samples into groups and computes rolling sustained
 /// (1-minute) CPU averages. Sorted by sustained CPU when anything is at or
 /// above 2%; otherwise falls back to memory.

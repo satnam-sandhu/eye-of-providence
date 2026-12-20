@@ -110,6 +110,30 @@ struct CulpritTrackerTests {
         #expect(second.map(\.id) == ["b"])
     }
 
+    @Test("Memory leaders group by identity and rank by physical footprint")
+    func memoryLeaders() {
+        let processes = [
+            process(1, "Chrome", cpu: 5, memory: 600_000_000),
+            process(2, "Chrome Helper", cpu: 10, memory: 400_000_000),
+            process(3, "com.apple.Virtualization.VirtualMachine", cpu: 20, memory: 8_400_000_000),
+            process(4, "python3.13", cpu: 99, memory: 900_000_000),
+        ]
+        let identities: [Int32: ProcessIdentity] = [
+            1: ProcessIdentity(groupID: "chrome", displayName: "Google Chrome", bundlePath: "/Applications/Google Chrome.app"),
+            2: ProcessIdentity(groupID: "chrome", displayName: "Google Chrome", bundlePath: "/Applications/Google Chrome.app"),
+            3: ProcessIdentity(groupID: DockerProcessMatcher.groupID, displayName: "Docker Desktop VM", bundlePath: "/Applications/Docker.app"),
+        ]
+        let leaders = CulpritTracker.memoryLeaders(processes: processes, identities: identities, limit: 2)
+        #expect(leaders.count == 2)
+        #expect(leaders[0].name == "Docker Desktop VM")
+        #expect(leaders[0].memoryBytes == 8_400_000_000)
+        #expect(leaders[1].name == "Google Chrome")
+        #expect(leaders[1].memoryBytes == 1_000_000_000)
+        #expect(leaders[1].processCount == 2)
+        #expect(leaders[1].cpuPercent == 15)
+        #expect(leaders[1].bundlePath == "/Applications/Google Chrome.app")
+    }
+
     @Test("Averages are capped by the 5-minute window buffer")
     func windowPruning() {
         let tracker = CulpritTracker(windowSeconds: 300, averageSeconds: 60)

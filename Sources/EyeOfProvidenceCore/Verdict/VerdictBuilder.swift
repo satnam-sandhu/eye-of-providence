@@ -25,7 +25,8 @@ public final class VerdictBuilder {
         statuses: StatusSet,
         heatTierPercent: Double,
         topCulprit: RankedCulprit?,
-        isFanless: Bool = true
+        isFanless: Bool = true,
+        topMemoryCulprit: RankedCulprit? = nil
     ) -> Verdict {
         // Only a culprit at or above 2% sustained CPU is worth naming.
         let culprit = topCulprit.flatMap { $0.cpuPercent >= 2.0 ? $0 : nil }
@@ -93,7 +94,10 @@ public final class VerdictBuilder {
 
         // 3. Memory critical
         if statuses.memory.level == .high {
-            return Verdict(text: memoryText(prefix: "Sluggish risk: memory pressure critical", memory: memory), level: .high)
+            return Verdict(
+                text: memoryText(prefix: "Sluggish risk: memory pressure critical", memory: memory, holder: topMemoryCulprit),
+                level: .high
+            )
         }
 
         // 4. Sustained CPU on the heat tier without thermal elevation
@@ -109,7 +113,10 @@ public final class VerdictBuilder {
 
         // 5. Memory warning (outranks a cool-die `fair` thermal state)
         if statuses.memory.level == .elevated {
-            return Verdict(text: memoryText(prefix: "Sluggish risk: memory pressure warning", memory: memory), level: .elevated)
+            return Verdict(
+                text: memoryText(prefix: "Sluggish risk: memory pressure warning", memory: memory, holder: topMemoryCulprit),
+                level: .elevated
+            )
         }
 
         // 6. Thermal elevated with a cool die (routine `fair` state)
@@ -143,10 +150,14 @@ public final class VerdictBuilder {
         return Verdict(text: "All good", level: .normal)
     }
 
-    private func memoryText(prefix: String, memory: MemorySample) -> String {
+    private func memoryText(prefix: String, memory: MemorySample, holder: RankedCulprit?) -> String {
         var text = prefix
         if memory.swapUsedBytes > 0 {
             text += " · swap \(Formatters.memoryGB(memory.swapUsedBytes))"
+        }
+        // Name the biggest memory holder when it is meaningful (≥ 512 MB).
+        if let holder, holder.memoryBytes >= 512 * 1_048_576 {
+            text += " — biggest: \(holder.name) \(Formatters.megabytes(holder.memoryBytes))"
         }
         return text
     }

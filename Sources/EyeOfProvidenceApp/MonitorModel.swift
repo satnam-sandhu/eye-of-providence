@@ -78,7 +78,8 @@ final class MonitorModel: ObservableObject {
     @Published private(set) var dockerEngineLabel = "Docker Desktop VM"
     @Published private(set) var dockerSocketPath: String?
     @Published private(set) var dockerContainerCount = 0
-    @Published private(set) var topMemoryProcesses: [ProcessSample] = []
+    /// Top memory holders grouped by app, ranked by physical footprint.
+    @Published private(set) var memoryLeaders: [RankedCulprit] = []
 
     @Published var menuBarDisplay: MenuBarDisplay {
         didSet {
@@ -393,7 +394,7 @@ final class MonitorModel: ObservableObject {
             let trackerStart = MonotonicClock.nowNs()
             lastRanked = tracker.update(at: now, processes: observed, identities: identities)
             let trackerNs = MonotonicClock.nowNs() - trackerStart
-            topMemoryProcesses = snap.topByMemory(6)
+            memoryLeaders = CulpritTracker.memoryLeaders(processes: observed, identities: identities, limit: 5)
             refreshDockerChildren()
             if profiling {
                 let toMs: (UInt64) -> String = { String(format: "%.2f", Double($0) / 1_000_000.0) }
@@ -407,7 +408,8 @@ final class MonitorModel: ObservableObject {
             snapshot: snap,
             statuses: newStatuses,
             heatTierPercent: heatAverage ?? snap.cpu?.heatTierPercent ?? 0,
-            topCulprit: lastTopCulprit
+            topCulprit: lastTopCulprit,
+            topMemoryCulprit: memoryLeaders.first
         )
 
         // Alerts: evaluated on every tick (also while the popover is closed).
@@ -417,7 +419,8 @@ final class MonitorModel: ObservableObject {
             topCulprit: lastTopCulprit,
             heatTierCapacityPercent: engine.topology.heatTierCapacityPercent,
             isFanless: true,
-            muted: alertsMuted
+            muted: alertsMuted,
+            topMemoryCulprit: memoryLeaders.first
         ) {
             handleAlert(alert, at: now)
         }

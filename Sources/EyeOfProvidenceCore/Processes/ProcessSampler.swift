@@ -7,6 +7,9 @@ public struct ProcessSample: Sendable, Codable, Equatable {
     /// CPU usage where 100% = one fully busy core (Activity Monitor style);
     /// can exceed 100% for multi-threaded processes.
     public let cpuPercent: Double
+    /// Physical memory footprint (`ri_phys_footprint`): private + compressed +
+    /// IOKit mappings, the figure Activity Monitor and `top` show as memory.
+    /// (Name kept for API compatibility; it is not RSS.)
     public let residentBytes: UInt64
     /// Executable path when readable via libproc (used to attribute engine VMs).
     public let executablePath: String?
@@ -66,7 +69,9 @@ public final class ProcessSampler {
             let rawCPUTime = usage.ri_user_time &+ usage.ri_system_time
             let cpuTimeNs = MonotonicClock.absoluteTicksToNanoseconds(rawCPUTime)
             let start = usage.ri_proc_start_abstime
-            let resident = usage.ri_resident_size
+            // Physical footprint, not RSS: RSS under-reports memory-mapped
+            // guests like Docker's VM (2.3 GB RSS vs 8.4 GB footprint).
+            let resident = usage.ri_phys_footprint
 
             let name: String
             let executablePath: String?

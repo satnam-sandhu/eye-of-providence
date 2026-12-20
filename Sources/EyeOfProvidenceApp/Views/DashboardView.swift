@@ -464,35 +464,44 @@ private struct MemorySection: View {
                 }
             }
 
-            Card(title: "Top memory processes") {
-                if model.topMemoryProcesses.isEmpty {
+            Card(title: "Memory leaders · physical footprint") {
+                if model.memoryLeaders.isEmpty {
                     Text("Waiting for process samples…")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                 } else {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(model.topMemoryProcesses, id: \.pid) { process in
+                        ForEach(model.memoryLeaders) { leader in
                             HStack(spacing: 8) {
-                                Image(systemName: "shippingbox")
-                                    .font(.system(size: 10, weight: .medium))
-                                    .foregroundStyle(.secondary)
-                                    .frame(width: 14)
-                                Text(process.name)
+                                Image(nsImage: IconProvider.shared.icon(for: leader))
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .frame(width: 16, height: 16)
+                                Text(leader.name)
                                     .font(.system(size: 12))
                                     .lineLimit(1)
                                     .truncationMode(.middle)
+                                if leader.processCount > 1 {
+                                    Text("\(leader.processCount) procs")
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                }
                                 Spacer(minLength: 6)
-                                Text(Formatters.cpuPercent(process.cpuPercent))
+                                Text(Formatters.cpuPercent(leader.cpuPercent))
                                     .font(.system(size: 12))
                                     .monospacedDigit()
                                     .foregroundStyle(.secondary)
                                     .frame(minWidth: 48, alignment: .trailing)
-                                Text(Formatters.megabytes(process.residentBytes))
-                                    .font(.system(size: 12))
+                                Text(Formatters.megabytes(leader.memoryBytes))
+                                    .font(.system(size: 12, weight: .medium))
                                     .monospacedDigit()
                                     .frame(minWidth: 70, alignment: .trailing)
                             }
                         }
+                        Text("Physical footprint (private + compressed + IOKit), the memory figure Activity Monitor shows — not RSS. Docker's VM footprint includes its reserved guest RAM; container rows inside it show in-VM usage.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

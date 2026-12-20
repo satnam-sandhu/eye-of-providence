@@ -179,6 +179,33 @@ struct VerdictBuilderTests {
         #expect(memoryWins.text.hasPrefix("Sluggish risk: memory pressure critical"))
     }
 
+    @Test("Memory verdict names the biggest holder when supplied and meaningful")
+    func memoryWithHolder() {
+        let snapshot = Fixtures.snapshot(memory: Fixtures.memory(pressure: .warning, swapUsedGiB: 4.5))
+        let holder = Fixtures.culprit(id: "docker", name: "Docker Desktop VM", cpu: 12, memoryGiB: 8.2)
+        let verdict = VerdictBuilder().make(
+            at: 0,
+            snapshot: snapshot,
+            statuses: Fixtures.statuses(memory: .elevated),
+            heatTierPercent: 20,
+            topCulprit: nil,
+            topMemoryCulprit: holder
+        )
+        #expect(verdict.text == "Sluggish risk: memory pressure warning · swap 4.5 GB — biggest: Docker Desktop VM 8.2 GB")
+
+        // Tiny holders are not named.
+        let small = Fixtures.culprit(id: "tiny", name: "Tiny", cpu: 1, memoryGiB: 0.2)
+        let plain = VerdictBuilder().make(
+            at: 0,
+            snapshot: snapshot,
+            statuses: Fixtures.statuses(memory: .elevated),
+            heatTierPercent: 20,
+            topCulprit: nil,
+            topMemoryCulprit: small
+        )
+        #expect(plain.text == "Sluggish risk: memory pressure warning · swap 4.5 GB")
+    }
+
     @Test("Memory warning outranks a cool-die fair thermal state, but a hot die still leads")
     func warmVsMemoryPriority() {
         let warmFairCool = Fixtures.snapshot(

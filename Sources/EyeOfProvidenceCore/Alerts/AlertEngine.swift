@@ -195,14 +195,16 @@ public final class AlertEngine {
         topCulprit: RankedCulprit?,
         heatTierCapacityPercent: Double,
         isFanless: Bool = true,
-        muted: Bool = false
+        muted: Bool = false,
+        topMemoryCulprit: RankedCulprit? = nil
     ) -> AlertNotification? {
         let candidates = evaluateConditions(
             at: time,
             snapshot: snapshot,
             topCulprit: topCulprit,
             heatTierCapacityPercent: heatTierCapacityPercent,
-            isFanless: isFanless
+            isFanless: isFanless,
+            topMemoryCulprit: topMemoryCulprit
         )
 
         // Update per-rule condition tracking (dwell start, episode clear, re-arm).
@@ -298,7 +300,8 @@ public final class AlertEngine {
         snapshot: MetricsSnapshot,
         topCulprit: RankedCulprit?,
         heatTierCapacityPercent: Double,
-        isFanless: Bool
+        isFanless: Bool,
+        topMemoryCulprit: RankedCulprit?
     ) -> [Candidate] {
         let t = timings
         var result: [Candidate] = []
@@ -331,7 +334,7 @@ public final class AlertEngine {
                 rule: .memoryPressure,
                 priority: 1,
                 title: pressure == .critical ? "Memory pressure is critical" : "Memory pressure warning",
-                body: memoryBody(snapshot: snapshot),
+                body: memoryBody(snapshot: snapshot, topHolder: topMemoryCulprit),
                 level: pressure == .critical ? .high : .elevated,
                 dwell: memoryMet ? memoryDwell : -1,
                 cooldown: t.memoryCooldown,
@@ -424,7 +427,7 @@ public final class AlertEngine {
         return text
     }
 
-    private func memoryBody(snapshot: MetricsSnapshot) -> String {
+    private func memoryBody(snapshot: MetricsSnapshot, topHolder: RankedCulprit?) -> String {
         let memory = snapshot.memory
         var parts: [String] = []
         if memory.pressure == .warning {
@@ -444,6 +447,9 @@ public final class AlertEngine {
         parts.append(detail.joined(separator: " · ") + ".")
         if memory.pressure == .critical {
             parts.append("Close an app or stop containers to free memory.")
+        }
+        if let topHolder, topHolder.memoryBytes >= 512 * 1_048_576 {
+            parts.append("Biggest memory holder: \(topHolder.name) (\(Formatters.megabytes(topHolder.memoryBytes))).")
         }
         return parts.joined(separator: " ")
     }
