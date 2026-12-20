@@ -7,17 +7,19 @@ struct EyeOfProvidenceApplication: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        // The agent lives in the menu bar with AppKit-managed windows; an empty
-        // Settings scene keeps the SwiftUI scene graph valid.
+        // The agent lives in the menu bar with AppKit-managed windows/dashboard.
+        // The SwiftUI Settings scene hosts the real SettingsView so that opening
+        // Settings through macOS (⌘, or the app menu) shows content instead of
+        // an empty placeholder window.
         Settings {
-            EmptyView()
+            SettingsView(model: appDelegate.model)
         }
     }
 }
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
-    private let model = MonitorModel()
+    let model = MonitorModel()
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var settingsWindow: NSWindow?
