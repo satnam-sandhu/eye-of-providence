@@ -16,7 +16,12 @@ struct PopoverRootView: View {
             }
             if let snapshot = model.snapshot {
                 tileGrid(snapshot)
-                CulpritListView(culprits: model.culprits, logicalCores: model.topology.logicalCores)
+                CulpritListView(
+                    culprits: model.culprits,
+                    logicalCores: model.topology.logicalCores,
+                    onStopContainer: { child in model.confirmAndStopContainer(id: child.id, name: child.name) },
+                    onQuitApp: { culprit in model.confirmAndQuitApp(culprit: culprit) }
+                )
                 footer(snapshot.battery)
             } else {
                 HStack(spacing: 8) {

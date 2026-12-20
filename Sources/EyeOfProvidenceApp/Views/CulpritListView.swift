@@ -8,6 +8,9 @@ struct CulpritListView: View {
     let culprits: [RankedCulprit]
     /// Logical core count, used only for the "100% = one core" tooltip.
     var logicalCores: Int = 0
+    /// Opt-in actions (always confirmed by the model before anything happens).
+    var onStopContainer: ((CulpritChild) -> Void)? = nil
+    var onQuitApp: ((RankedCulprit) -> Void)? = nil
 
     /// nil = automatic (expanded when Docker is the top consumer).
     @State private var dockerExpanded: Bool?
@@ -49,8 +52,16 @@ struct CulpritListView: View {
                             DockerGroupRows(
                                 culprit: culprit,
                                 expanded: isDockerExpanded(culprit),
-                                onToggle: { dockerExpanded = !isDockerExpanded(culprit) }
+                                onToggle: { dockerExpanded = !isDockerExpanded(culprit) },
+                                onStopContainer: onStopContainer
                             )
+                        } else if let onQuitApp, !culprit.id.hasPrefix("name:com.apple.") {
+                            CulpritRow(culprit: culprit)
+                                .contextMenu {
+                                    Button("Quit \(culprit.name)…", role: .destructive) {
+                                        onQuitApp(culprit)
+                                    }
+                                }
                         } else {
                             CulpritRow(culprit: culprit)
                         }
@@ -72,6 +83,7 @@ private struct DockerGroupRows: View {
     let culprit: RankedCulprit
     let expanded: Bool
     let onToggle: () -> Void
+    var onStopContainer: ((CulpritChild) -> Void)? = nil
 
     var body: some View {
         let hasChildren = !culprit.children.isEmpty
@@ -87,7 +99,7 @@ private struct DockerGroupRows: View {
             if expanded, hasChildren {
                 let visible = Array(culprit.children.prefix(3))
                 ForEach(visible) { child in
-                    CulpritChildRow(child: child)
+                    CulpritChildRow(child: child, onStop: onStopContainer.map { action in { action(child) } })
                 }
                 if culprit.children.count > visible.count {
                     Text("+\(culprit.children.count - visible.count) more")
@@ -155,6 +167,7 @@ struct CulpritRow: View {
 
 struct CulpritChildRow: View {
     let child: CulpritChild
+    var onStop: (() -> Void)? = nil
 
     var body: some View {
         HStack(spacing: 8) {
@@ -187,6 +200,11 @@ struct CulpritChildRow: View {
             Color.clear.frame(width: 10, height: 1)
         }
         .frame(height: 20)
+        .contextMenu {
+            if let onStop {
+                Button("Stop Container “\(child.name)”…", role: .destructive, action: onStop)
+            }
+        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(child.name): \(Formatters.cpuPercent(child.cpuPercent)) CPU, \(Formatters.megabytes(child.memoryBytes)) memory"

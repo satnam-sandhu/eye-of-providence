@@ -196,6 +196,15 @@ public final class UnixHTTPClient {
     /// Performs a GET and returns the decoded response body (handles
     /// Content-Length, chunked transfer encoding, and read-until-close).
     public func get(_ path: String, timeout: TimeInterval = 10) throws -> Data {
+        try send(method: "GET", path: path, timeout: timeout)
+    }
+
+    /// POST with an empty body (used for opt-in container actions such as stop).
+    public func post(_ path: String, timeout: TimeInterval = 15) throws -> Data {
+        try send(method: "POST", path: path, timeout: timeout)
+    }
+
+    private func send(method: String, path: String, timeout: TimeInterval) throws -> Data {
         let fd: Int32
         switch UnixSocket.connect(path: socketPath, timeout: timeout) {
         case .failure(let error):
@@ -205,7 +214,7 @@ public final class UnixHTTPClient {
         }
         defer { close(fd) }
 
-        let request = "GET \(path) HTTP/1.1\r\nHost: localhost\r\nAccept: application/json\r\nConnection: close\r\n\r\n"
+        let request = "\(method) \(path) HTTP/1.1\r\nHost: localhost\r\nAccept: application/json\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         guard UnixSocket.sendAll(fd: fd, data: Data(request.utf8)) else {
             throw UnixHTTPError.writeFailed
         }

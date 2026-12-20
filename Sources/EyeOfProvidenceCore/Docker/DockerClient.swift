@@ -148,6 +148,17 @@ public final class DockerClient {
         return try DockerResponseParser.parseContainerList(data)
     }
 
+    /// Opt-in action: stop a container gracefully (SIGTERM, then Docker's own
+    /// kill timeout). Only ever called after an explicit user confirmation.
+    public func stopContainer(id: String, timeoutSeconds: Int = 20) throws {
+        let path = "/containers/\(id)/stop?t=\(timeoutSeconds)"
+        do {
+            _ = try http.post(path, timeout: TimeInterval(timeoutSeconds + 15))
+        } catch UnixHTTPError.status(304) {
+            // Already stopped — treat as success.
+        }
+    }
+
     /// Total memory of the Docker engine/VM (`MemTotal` from `GET /info`),
     /// i.e. the memory limit Docker Desktop is configured with.
     public func memoryTotalBytes() throws -> UInt64? {

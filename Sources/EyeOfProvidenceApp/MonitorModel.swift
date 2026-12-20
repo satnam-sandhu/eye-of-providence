@@ -536,6 +536,52 @@ final class MonitorModel: ObservableObject {
         }
     }
 
+    // MARK: - Opt-in actions (always behind an explicit confirmation dialog)
+
+    /// Asks for confirmation, then gracefully stops a Docker container.
+    func confirmAndStopContainer(id: String, name: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Stop container “\(name)”?"
+        alert.informativeText = "Docker will send SIGTERM and wait up to 20 seconds. Only stop containers you own or started yourself."
+        alert.addButton(withTitle: "Stop Container")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            if let error = await self.docker.stopContainer(id: id) {
+                let failure = NSAlert()
+                failure.alertStyle = .warning
+                failure.messageText = "Could not stop “\(name)”"
+                failure.informativeText = error
+                failure.addButton(withTitle: "OK")
+                failure.runModal()
+            }
+        }
+    }
+
+    /// Asks for confirmation, then quits the app behind a top-consumer row.
+    func confirmAndQuitApp(culprit: RankedCulprit) {
+        let application: NSRunningApplication?
+        if !culprit.id.hasPrefix("name:"), !culprit.id.hasPrefix("docker"), culprit.id.contains(".") {
+            application = NSRunningApplication.runningApplications(withBundleIdentifier: culprit.id).first
+        } else {
+            application = nil
+        }
+        let target = application ?? NSWorkspace.shared.runningApplications.first { $0.localizedName == culprit.name || $0.bundleIdentifier == culprit.id }
+        guard let target else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Quit “\(culprit.name)”?"
+        alert.informativeText = "This asks the app to quit normally, like ⌘Q. Unsaved work may prompt you in that app."
+        alert.addButton(withTitle: "Quit App")
+        alert.addButton(withTitle: "Cancel")
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        target.terminate()
+    }
+
     // MARK: - Alerts
 
     private func handleAlert(_ alert: AlertNotification, at uptime: TimeInterval) {

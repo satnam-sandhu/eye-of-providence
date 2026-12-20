@@ -181,7 +181,12 @@ private struct OverviewSection: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 Card {
-                    CulpritListView(culprits: model.culprits, logicalCores: model.topology.logicalCores)
+                    CulpritListView(
+                        culprits: model.culprits,
+                        logicalCores: model.topology.logicalCores,
+                        onStopContainer: { child in model.confirmAndStopContainer(id: child.id, name: child.name) },
+                        onQuitApp: { culprit in model.confirmAndQuitApp(culprit: culprit) }
+                    )
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
@@ -376,7 +381,12 @@ private struct CPUSection: View {
             }
 
             Card {
-                CulpritListView(culprits: model.culprits, logicalCores: model.topology.logicalCores)
+                CulpritListView(
+                    culprits: model.culprits,
+                    logicalCores: model.topology.logicalCores,
+                    onStopContainer: { child in model.confirmAndStopContainer(id: child.id, name: child.name) },
+                    onQuitApp: { culprit in model.confirmAndQuitApp(culprit: culprit) }
+                )
             }
         }
     }

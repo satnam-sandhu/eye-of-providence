@@ -83,6 +83,27 @@ final class DockerService: ObservableObject {
         }
     }
 
+    /// Opt-in action: stops a container off the main thread. Returns nil on
+    /// success or an error description. Refreshes the container list after.
+    func stopContainer(id: String) async -> String? {
+        guard let path = socketPath else { return "Docker is not connected." }
+        let error: String? = await Task.detached(priority: .userInitiated) {
+            do {
+                try DockerClient(socketPath: path).stopContainer(id: id)
+                return nil
+            } catch {
+                return String(describing: error)
+            }
+        }.value
+        if error == nil, let client { refreshContainers(using: client) }
+        return error
+    }
+
+    /// Refreshes the container list immediately (e.g. after an action).
+    func refreshNow() {
+        if let client { refreshContainers(using: client) }
+    }
+
     /// Called on the engine's slow refresh even while hidden, so a Docker that
     /// was started after us is picked up on the next popover open.
     func refreshIfUnavailable() {
