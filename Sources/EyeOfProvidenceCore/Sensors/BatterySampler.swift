@@ -11,6 +11,8 @@ public struct BatterySample: Sendable, Codable, Equatable {
     /// Power flowing into the battery while charging (voltage × amperage).
     public let chargingWatts: Double?
     public let adapterWatts: Double?
+    /// Whole-Mac power draw from SMC `PSTR`, when readable.
+    public let systemPowerWatts: Double?
 
     public init(
         isPresent: Bool,
@@ -19,7 +21,8 @@ public struct BatterySample: Sendable, Codable, Equatable {
         isOnAC: Bool?,
         timeRemainingMinutes: Int?,
         chargingWatts: Double?,
-        adapterWatts: Double?
+        adapterWatts: Double?,
+        systemPowerWatts: Double? = nil
     ) {
         self.isPresent = isPresent
         self.percent = percent
@@ -28,6 +31,20 @@ public struct BatterySample: Sendable, Codable, Equatable {
         self.timeRemainingMinutes = timeRemainingMinutes
         self.chargingWatts = chargingWatts
         self.adapterWatts = adapterWatts
+        self.systemPowerWatts = systemPowerWatts
+    }
+
+    public func withSystemPower(_ watts: Double?) -> BatterySample {
+        BatterySample(
+            isPresent: isPresent,
+            percent: percent,
+            isCharging: isCharging,
+            isOnAC: isOnAC,
+            timeRemainingMinutes: timeRemainingMinutes,
+            chargingWatts: chargingWatts,
+            adapterWatts: adapterWatts,
+            systemPowerWatts: watts
+        )
     }
 
     /// Desktops (Mac mini/Studio, some MacBook configurations) report no battery.

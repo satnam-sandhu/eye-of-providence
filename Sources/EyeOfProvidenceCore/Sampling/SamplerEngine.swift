@@ -27,6 +27,9 @@ public final class SamplerEngine {
     private let diskIOSampler = DiskIOSampler()
     private let gpuSampler = GPUSampler()
     private var lastGPUReading: GPUSample?
+    private let powerReader: SMCPowerReader? = SMCPowerReader()
+    private var lastSystemPowerWatts: Double?
+    private var temperatureReadCount = 0
 
     // Cooling: SMC fan count for fanless vs fanned threshold profiles, and
     // optional fan RPMs (sampled with temperature; empty on fanless Macs).
@@ -77,13 +80,18 @@ public final class SamplerEngine {
         lap("memory")
         let disk = diskSampler.sample()
         lap("disk")
-        let battery = batterySampler.sample()
+        let battery = batterySampler.sample().withSystemPower(lastSystemPowerWatts)
         lap("battery")
         let temperature: TemperatureReading?
         if now - lastTemperatureTime >= temperatureInterval {
-            lastTemperatureReading = temperatureChain.read()
+            // GPU die sensors are read on every other temperature tick (~4 s)
+            // to keep the 23 extra SMC key reads off the common path.
+            let includeGPU = temperatureReadCount % 2 == 0
+            temperatureReadCount += 1
+            lastTemperatureReading = temperatureChain.read(includeGPU: includeGPU)
             lastFanRPMs = fanReader?.readRPMs() ?? []
             lastGPUReading = gpuSampler.sample()
+            lastSystemPowerWatts = powerReader?.readSystemWatts() ?? lastSystemPowerWatts
             lastTemperatureTime = now
             temperature = lastTemperatureReading
         } else {

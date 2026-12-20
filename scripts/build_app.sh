@@ -8,7 +8,7 @@ CONFIG="${1:-release}"
 APP_NAME="Eye of Providence"
 EXECUTABLE="EyeOfProvidenceApp"
 BUNDLE_ID="local.eyeofprovidence.monitor"
-VERSION="0.2.4"
+VERSION="0.2.5"
 
 cd "$ROOT"
 

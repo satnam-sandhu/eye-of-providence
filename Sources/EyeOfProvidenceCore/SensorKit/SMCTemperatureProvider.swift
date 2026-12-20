@@ -38,10 +38,11 @@ final class SMCTemperatureProvider {
             let keyString = SMCCodec.string(fromFourCC: key)
             guard keyString.hasPrefix("T") else { continue }
 
-            // GPU sensors are deliberately not sampled in v1: each SMC read
-            // costs ~0.15 ms and the popover has no GPU surface yet.
+            // CPU and GPU die sensors are catalogued; `read(includeGPU:)` lets
+            // the engine sample GPU keys on every other temperature tick to
+            // keep SMC read cost down.
             let category = SMCCodec.classify(key: keyString)
-            guard category.isCPU else { continue }
+            guard category != .other else { continue }
 
             var type: UInt32 = 0
             var size: UInt32 = 0
@@ -66,12 +67,13 @@ final class SMCTemperatureProvider {
         eop_smc_close(smc)
     }
 
-    func read() -> TemperatureReading? {
+    func read(includeGPU: Bool = true) -> TemperatureReading? {
         var cpuValues: [Double] = []
         var gpuValues: [Double] = []
         var readings: [SensorReading] = []
 
         for entry in catalog {
+            if entry.category == .gpu, !includeGPU { continue }
             var bytes = [UInt8](repeating: 0, count: 32)
             guard eop_smc_read_key(smc, entry.key, entry.size, &bytes, nil) == 0 else { continue }
             guard let celsius = SMCCodec.decodeFloat(bytes, type: SMCCodec.fourCC("flt ") ?? 0),

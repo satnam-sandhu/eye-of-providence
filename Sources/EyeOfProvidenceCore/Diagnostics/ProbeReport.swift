@@ -161,8 +161,8 @@ public struct ProbeReport: Sendable, Codable {
                         temp.sensors.filter { $0.category.isCPU }.count
                     )
                 )
-                if let gpu = temp.gpuHottestC {
-                    thermalParts.append(String(format: "GPU %.1f°C", gpu))
+                if let gpu = temp.typicalGPUDieC {
+                    thermalParts.append(String(format: "GPU die %.1f°C typical (hottest %.1f°C)", gpu, temp.gpuHottestC ?? gpu))
                 }
             } else {
                 thermalParts.append("no temperature sensor")
@@ -188,6 +188,7 @@ public struct ProbeReport: Sendable, Codable {
                 if battery.isCharging { parts.append("charging") } else if battery.isOnAC == true { parts.append("on AC") } else { parts.append("on battery") }
                 if let watts = battery.chargingWatts { parts.append(String(format: "%.1f W into battery", watts)) }
                 if let watts = battery.adapterWatts { parts.append(String(format: "adapter %.0f W", watts)) }
+                if let system = battery.systemPowerWatts { parts.append(String(format: "system %.1f W", system)) }
                 if let minutes = battery.timeRemainingMinutes { parts.append("\(minutes) min") }
                 lines.append("  battery          \(parts.joined(separator: " · "))")
             } else {

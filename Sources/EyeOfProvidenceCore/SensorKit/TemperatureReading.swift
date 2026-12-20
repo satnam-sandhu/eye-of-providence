@@ -67,6 +67,18 @@ public struct TemperatureReading: Sendable, Codable, Equatable {
         let hotterHalf = values.prefix((values.count + 1) / 2)
         return hotterHalf.reduce(0, +) / Double(hotterHalf.count)
     }
+
+    /// Typical GPU die temperature: mean of the hotter half of the GPU die
+    /// sensors (`Tg*` / `Tf1*` / `Tf2*`), falling back to `gpuHottestC`.
+    public var typicalGPUDieC: Double? {
+        let values = sensors
+            .filter { $0.category == .gpu }
+            .map(\.celsius)
+            .sorted(by: >)
+        guard !values.isEmpty else { return gpuHottestC }
+        let hotterHalf = values.prefix((values.count + 1) / 2)
+        return hotterHalf.reduce(0, +) / Double(hotterHalf.count)
+    }
 }
 
 /// Thin Swift wrapper over the C private-sensor shim.

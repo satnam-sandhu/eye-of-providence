@@ -865,7 +865,20 @@ private struct PowerThermalSection: View {
                     StatCard(
                         title: "GPU",
                         value: String(format: "%.0f%%", utilization),
-                        detail: gpuDetail(gpu)
+                        detail: gpuDetail(gpu, gpuDieC: snapshot?.thermal.temperature?.typicalGPUDieC)
+                    )
+                } else if let gpuDie = snapshot?.thermal.temperature?.typicalGPUDieC {
+                    StatCard(
+                        title: "GPU die",
+                        value: Formatters.temperature(gpuDie),
+                        detail: "typical GPU sensor (hotter-half mean)"
+                    )
+                }
+                if let systemWatts = battery?.systemPowerWatts {
+                    StatCard(
+                        title: "System power",
+                        value: String(format: "%.1f W", systemWatts),
+                        detail: "SMC PSTR whole-Mac draw · per-rail CPU/GPU/ANE counters are blocked on macOS 27"
                     )
                 }
             }
@@ -935,6 +948,21 @@ private struct PowerThermalSection: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
+                    if let gpu = snapshot?.gpu, let utilization = gpu.utilizationPercent, utilization >= 20 {
+                        HStack(spacing: 8) {
+                            Image(systemName: "flame")
+                                .font(.system(size: 10, weight: .medium))
+                                .foregroundStyle(Theme.statusColor(.elevated))
+                                .frame(width: 14)
+                            Text("GPU")
+                                .font(.system(size: 12))
+                            Spacer(minLength: 6)
+                            Text("\(Int(utilization.rounded()))% utilization")
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                     if let battery, battery.isPresent, battery.isCharging {
                         HStack(spacing: 8) {
                             Image(systemName: "bolt.fill")
@@ -956,8 +984,9 @@ private struct PowerThermalSection: View {
     }
 }
 
-private func gpuDetail(_ gpu: GPUSample) -> String {
+private func gpuDetail(_ gpu: GPUSample, gpuDieC: Double?) -> String {
     var parts: [String] = []
+    if let gpuDieC { parts.append("GPU die \(Formatters.temperature(gpuDieC))") }
     if let inUse = gpu.inUseMemoryBytes { parts.append("in use \(Formatters.megabytes(inUse))") }
     if let allocated = gpu.allocatedMemoryBytes { parts.append("allocated \(Formatters.diskGB(allocated))") }
     return parts.isEmpty ? "IOAccelerator device utilization" : parts.joined(separator: " · ")

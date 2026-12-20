@@ -25,8 +25,9 @@ public final class TemperatureProviderChain {
     }
 
     /// First provider that returns a plausible CPU die reading wins.
-    public func read() -> TemperatureReading? {
-        if let reading = smc?.read() { return reading }
+    /// `includeGPU: false` skips GPU sensor reads (cheaper alternate ticks).
+    public func read(includeGPU: Bool = true) -> TemperatureReading? {
+        if let reading = smc?.read(includeGPU: includeGPU) { return reading }
         if let reading = hid?.read() { return reading }
         return nil
     }

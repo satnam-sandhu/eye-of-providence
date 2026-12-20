@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.2.4)
+## Features (v0.2.5)
 
 ### Menu bar & popover
 
@@ -73,7 +73,7 @@ Eye of Providence does:
 - **Memory** — pressure / used / compressed / swap cards; charts for memory used, swap, compressed and pressure state; **Memory leaders** grouped by app and ranked by physical footprint (Docker's VM shows its reserved guest RAM, e.g. ~8.4 GB, not its much smaller RSS). Memory-pressure verdicts and alerts name the biggest holder — and when it is Docker, explain the reservation: `Sluggish risk: memory pressure warning · swap 4.5 GB — Docker VM: 7.7 GB limit, containers use 2.0 GB`. A **Docker VM · memory** card compares the VM's host footprint, its configured memory limit (`GET /info` → `MemTotal`) and what the containers actually use in-VM, with a hint to lower Docker Desktop's memory limit when containers use under half of it.
 - **Disk** — capacity bar, available / strict-free / Docker-image cards, free-space and Docker-image charts, **host disk read/write throughput** charts (MB/s from `IOBlockStorageDriver` statistics), and **Top disk writers** with each process's current read/write rate from `proc_pid_rusage` deltas.
 - **Network** — host download/upload from 64-bit interface counters, rate charts, cumulative per-container network I/O from the Docker stats stream.
-- **Power & Thermal** — thermal state (`thermalState`, the primary heat signal), typical CPU die temperature (hotter-half mean; hottest single sensor, sensor count and source in the detail line), battery, charging watts, adapter watts, Low Power Mode, **fan RPM** (shown only on fanned Macs), **GPU utilization and memory** (IOAccelerator statistics: `Device Utilization %`, in-use and allocated system memory), die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list. The fanless vs fanned thermal profile is chosen automatically from the SMC fan count (`FNum`); a missing SMC key falls back to the conservative fanless profile.
+- **Power & Thermal** — thermal state (`thermalState`, the primary heat signal), typical CPU die temperature (hotter-half mean; hottest single sensor, sensor count and source in the detail line), battery, charging watts, adapter watts, Low Power Mode, **fan RPM** (shown only on fanned Macs), **GPU utilization, memory and die temperature** (IOAccelerator `Device Utilization %`, in-use/allocated memory; typical GPU die temperature from SMC `Tg*`/`Tf*` sensors read every ~4 s), whole-Mac system power from SMC `PSTR` where the firmware exposes it, die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list (top CPU culprits, GPU when ≥ 20% utilized, and charging). The fanless vs fanned thermal profile is chosen automatically from the SMC fan count (`FNum`); a missing SMC key falls back to the conservative fanless profile.
 
 ### Settings
 
@@ -264,11 +264,11 @@ Development hooks (environment variables when launching the app binary):
 - [x] **Fanless detection & fan RPM** — SMC `FNum` picks the fanless/fanned thermal thresholds automatically; fan RPM card appears only on fanned Macs.
 - [x] **Docker VM memory insight** — configured VM memory limit (`GET /info`) vs in-VM container usage, surfaced in the Memory section and memory verdicts.
 - [x] **Thermal profile override** — Settings → General can force the fanless (82/100 °C) or fanned (90/104 °C) threshold set for calibration; Automatic uses the SMC fan count.
-- [ ] **Threshold calibration** — collect real die-temperature traces across chips and calibrate per-profile numbers; expose numeric overrides.
+- [ ] **Numeric threshold calibration** *(carried to v0.3)* — collect real die-temperature traces across chips and calibrate per-profile numbers beyond the fanless/fanned override.
 - [x] **GPU utilization & memory** — `Device Utilization %`, in-use and allocated memory from IOAccelerator; `eye-probe` prints them and Power & Thermal shows a GPU card.
-- [ ] **GPU temperature & power** — SMC `Tg*`/IOHID GPU sensors when readable, per-rail power via AppleCLPC fallback; add GPU to heat contributors.
-- [ ] **Per-rail power where the OS allows it** — CPU/GPU/ANE watts via SMC / AppleCLPC with the same provider-chain discipline; never fabricate numbers when macOS blocks counters.
-- [ ] **Popover memory footprint < 60 MB** — trim the interactive footprint by simplifying off-screen views and avoiding eager framework loading; add a regression budget check.
+- [x] **GPU die temperature & heat contributors** — typical GPU die temperature (hotter-half mean of SMC `Tg*`/`Tf*` GPU sensors, read on every other temperature tick); shown on the GPU card and as a Heat contributors row when the GPU is ≥ 20% utilized.
+- [ ] **Per-rail power (CPU/GPU/ANE watts)** *(carried to v0.3)* — SMC `PSTR` whole-Mac power is wired where firmware exposes it (not exposed on the M5 Air under macOS 27); per-rail counters need AppleCLPC research since macOS 27 blocks the public IOReport energy channels.
+- [ ] **Popover interactive footprint < 60 MB** *(carried to v0.3)* — trim the interactive peak by simplifying off-screen views / eager framework loading; add a regression budget check.
 - [x] **Onboarding** — one-time first-run welcome dialog explaining the menu bar readout, popover, notification permission + fallback banner, and right-click menu.
 - [x] **Dashboard deep-links** — clicking a popover tile (CPU, Memory, Thermal, Disk) opens the dashboard on that section.
 - [x] **Menu bar sparkline** option — "CPU sparkline + temperature" display draws a mini CPU trend (last 30 samples, 0–100% scale) in the status item, neutral when healthy and orange/red when elevated.
