@@ -188,7 +188,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         lastMenuBarLevel = level
         lastMenuBarDisplay = display
 
-        button.image = dotImage(for: level)
+        if display == .sparklineAndTemperature {
+            button.image = sparklineImage(for: level) ?? dotImage(for: level)
+        } else {
+            button.image = dotImage(for: level)
+        }
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         button.title = title
         button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -206,6 +210,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         if let cached = dotImages[level] { return cached }
         let image = Self.dotImage(color: Theme.statusNSColor(level))
         dotImages[level] = image
+        return image
+    }
+
+    /// Mini CPU trend (last 30 samples, fixed 0–100% scale) for the
+    /// "CPU sparkline + temperature" menu bar display. Healthy = neutral
+    /// label colour so it adapts to light/dark menu bars; coloured when elevated.
+    private func sparklineImage(for level: StatusLevel) -> NSImage? {
+        let values = Array(model.sparklines.cpu.suffix(30)).map { min(max($0, 0), 100) }
+        guard values.count >= 2 else { return nil }
+        let size = NSSize(width: 34, height: 14)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let path = NSBezierPath()
+            for (index, value) in values.enumerated() {
+                let x = 1 + CGFloat(index) / CGFloat(values.count - 1) * (rect.width - 2)
+                let y = 1 + CGFloat(value / 100.0) * (rect.height - 2)
+                if index == 0 {
+                    path.move(to: NSPoint(x: x, y: y))
+                } else {
+                    path.line(to: NSPoint(x: x, y: y))
+                }
+            }
+            path.lineWidth = 1.6
+            path.lineJoinStyle = .round
+            path.lineCapStyle = .round
+            (level == .normal ? NSColor.labelColor : Theme.statusNSColor(level)).setStroke()
+            path.stroke()
+            return true
+        }
+        image.isTemplate = false
         return image
     }
 

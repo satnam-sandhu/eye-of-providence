@@ -11,6 +11,7 @@ import SwiftUI
 final class MonitorModel: ObservableObject {
     enum MenuBarDisplay: String, CaseIterable, Identifiable {
         case cpuAndTemperature
+        case sparklineAndTemperature
         case cpuOnly
         case temperatureOnly
         case dotOnly
@@ -20,9 +21,27 @@ final class MonitorModel: ObservableObject {
         var title: String {
             switch self {
             case .cpuAndTemperature: return "CPU + temperature"
+            case .sparklineAndTemperature: return "CPU sparkline + temperature"
             case .cpuOnly: return "CPU only"
             case .temperatureOnly: return "Temperature only"
             case .dotOnly: return "Dot only"
+            }
+        }
+    }
+
+    /// Manual override for the thermal threshold profile (calibration aid).
+    enum ThermalProfileOverride: String, CaseIterable, Identifiable {
+        case automatic
+        case fanless
+        case fanned
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .automatic: return "Automatic (SMC fan count)"
+            case .fanless: return "Fanless (82/100 °C)"
+            case .fanned: return "Fanned (90/104 °C)"
             }
         }
     }
@@ -130,6 +149,13 @@ final class MonitorModel: ObservableObject {
         }
     }
 
+    @Published var thermalProfileOverride: ThermalProfileOverride {
+        didSet {
+            guard oldValue != thermalProfileOverride else { return }
+            defaults.set(thermalProfileOverride.rawValue, forKey: Self.thermalProfileKey)
+        }
+    }
+
     /// Called whenever the menu bar item should update.
     var onMenuBarUpdate: ((_ title: String, _ level: StatusLevel, _ display: MenuBarDisplay) -> Void)?
     /// Called when the popover gear button is pressed.
@@ -145,6 +171,7 @@ final class MonitorModel: ObservableObject {
     private static let cadenceKey = "cadence"
     private static let lowPowerKey = "lowPowerModePauseEnabled"
     private static let showDockerKey = "showDockerContainers"
+    private static let thermalProfileKey = "thermalProfileOverride"
     private static let alertKeyPrefix = "alert."
 
     // MARK: - Dependencies
@@ -179,6 +206,7 @@ final class MonitorModel: ObservableObject {
         self.alerts = loadedAlerts
         self.lowPowerModePauseEnabled = defaults.object(forKey: Self.lowPowerKey) as? Bool ?? true
         self.showDockerContainers = defaults.object(forKey: Self.showDockerKey) as? Bool ?? true
+        self.thermalProfileOverride = ThermalProfileOverride(rawValue: defaults.string(forKey: Self.thermalProfileKey) ?? "") ?? .automatic
         self.alertEngine = AlertEngine(configuration: loadedAlerts, timings: Self.loadAlertTimings())
         self.engine = SamplerEngine()
         self.lastSlowRefresh = ProcessInfo.processInfo.systemUptime
@@ -212,6 +240,21 @@ final class MonitorModel: ObservableObject {
 
     var effectivelyPaused: Bool {
         paused || lowPowerPaused
+    }
+
+    /// Thermal threshold profile actually in use: automatic (from SMC fan
+    /// count) or a manual calibration override.
+    var effectiveIsFanless: Bool {
+        switch thermalProfileOverride {
+        case .automatic: return engine.isFanless
+        case .fanless: return true
+        case .fanned: return false
+        }
+    }
+
+    /// Human description of what the SMC reported for this Mac.
+    var detectedCoolingLabel: String {
+        engine.isFanless ? "detected fanless (SMC FNum = 0)" : "detected \(engine.fanCount) fan(s) (SMC FNum = \(engine.fanCount))"
     }
 
     // MARK: - Lifecycle
@@ -385,7 +428,7 @@ final class MonitorModel: ObservableObject {
             at: now,
             snapshot: snap,
             heatTierAverage1m: heatAverage,
-            isFanless: engine.isFanless
+            isFanless: effectiveIsFanless
         )
 
         if includeProcesses {
@@ -422,7 +465,7 @@ final class MonitorModel: ObservableObject {
             statuses: newStatuses,
             heatTierPercent: heatAverage ?? snap.cpu?.heatTierPercent ?? 0,
             topCulprit: lastTopCulprit,
-            isFanless: engine.isFanless,
+            isFanless: effectiveIsFanless,
             topMemoryCulprit: memoryLeaders.first,
             dockerMemory: dockerMemorySummary
         )
@@ -433,7 +476,7 @@ final class MonitorModel: ObservableObject {
             snapshot: snap,
             topCulprit: lastTopCulprit,
             heatTierCapacityPercent: engine.topology.heatTierCapacityPercent,
-            isFanless: engine.isFanless,
+            isFanless: effectiveIsFanless,
             muted: alertsMuted,
             topMemoryCulprit: memoryLeaders.first
         ) {
@@ -600,7 +643,7 @@ final class MonitorModel: ObservableObject {
         }
         let title: String
         switch menuBarDisplay {
-        case .cpuAndTemperature:
+        case .cpuAndTemperature, .sparklineAndTemperature:
             title = "CPU \(cpuPart) · \(tempPart)"
         case .cpuOnly:
             title = "CPU \(cpuPart)"

@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.2.3)
+## Features (v0.2.4)
 
 ### Menu bar & popover
 
@@ -77,7 +77,7 @@ Eye of Providence does:
 
 ### Settings
 
-- **General** — menu bar display (CPU + temp / CPU / temp / dot only), cadence (Efficiency 1 s open · 5 s hidden, or Responsive 0.5 s · 3 s), pause in Low Power Mode, launch at login.
+- **General** — menu bar display (CPU + temp / **CPU sparkline + temp** / CPU / temp / dot only), cadence (Efficiency 1 s open · 5 s hidden, or Responsive 0.5 s · 3 s), pause in Low Power Mode, **thermal profile override** (Automatic from SMC fan count, or force Fanless 82/100 °C / Fanned 90/104 °C for calibration), launch at login.
 - **Alerts** — per-rule toggles, notification availability, recent events, **Send test alert**.
 - **Docker** — engine/status/socket/running containers, show containers inside the VM row toggle.
 - **About** — live self-overhead readout against the budget, **Copy diagnostics**.
@@ -263,14 +263,15 @@ Development hooks (environment variables when launching the app binary):
 - [x] **Per-process disk bytes** — per-process read/write rates from `proc_pid_rusage` deltas; Top disk writers card in the Disk section.
 - [x] **Fanless detection & fan RPM** — SMC `FNum` picks the fanless/fanned thermal thresholds automatically; fan RPM card appears only on fanned Macs.
 - [x] **Docker VM memory insight** — configured VM memory limit (`GET /info`) vs in-VM container usage, surfaced in the Memory section and memory verdicts.
-- [ ] **Threshold calibration** — collect real die-temperature traces across chips and make the thermal thresholds adaptive to fanless vs fanned profiles; expose an advanced override.
+- [x] **Thermal profile override** — Settings → General can force the fanless (82/100 °C) or fanned (90/104 °C) threshold set for calibration; Automatic uses the SMC fan count.
+- [ ] **Threshold calibration** — collect real die-temperature traces across chips and calibrate per-profile numbers; expose numeric overrides.
 - [x] **GPU utilization & memory** — `Device Utilization %`, in-use and allocated memory from IOAccelerator; `eye-probe` prints them and Power & Thermal shows a GPU card.
 - [ ] **GPU temperature & power** — SMC `Tg*`/IOHID GPU sensors when readable, per-rail power via AppleCLPC fallback; add GPU to heat contributors.
 - [ ] **Per-rail power where the OS allows it** — CPU/GPU/ANE watts via SMC / AppleCLPC with the same provider-chain discipline; never fabricate numbers when macOS blocks counters.
 - [ ] **Popover memory footprint < 60 MB** — trim the interactive footprint by simplifying off-screen views and avoiding eager framework loading; add a regression budget check.
 - [x] **Onboarding** — one-time first-run welcome dialog explaining the menu bar readout, popover, notification permission + fallback banner, and right-click menu.
 - [x] **Dashboard deep-links** — clicking a popover tile (CPU, Memory, Thermal, Disk) opens the dashboard on that section.
-- [ ] **Menu bar sparkline** option (mini 30 s trend in the status item).
+- [x] **Menu bar sparkline** option — "CPU sparkline + temperature" display draws a mini CPU trend (last 30 samples, 0–100% scale) in the status item, neutral when healthy and orange/red when elevated.
 
 ### v0.3 — history & insight
 

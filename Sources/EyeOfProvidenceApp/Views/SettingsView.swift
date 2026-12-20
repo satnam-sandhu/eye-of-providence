@@ -44,6 +44,16 @@ struct SettingsView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Picker("Thermal profile:", selection: $model.thermalProfileOverride) {
+                    ForEach(MonitorModel.ThermalProfileOverride.allCases) { option in
+                        Text(option.title).tag(option)
+                    }
+                }
+                .pickerStyle(.menu)
+                Text("Automatic uses the SMC fan count (this Mac: \(model.detectedCoolingLabel)). Override only for calibration — it selects which die-temperature thresholds thermal status, verdicts and alerts use.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Section("Startup") {
                 Toggle(
