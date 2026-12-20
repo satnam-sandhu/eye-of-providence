@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.3.5)
+## Features (v0.3.6)
 
 ### Menu bar & popover
 
@@ -73,7 +73,7 @@ Eye of Providence does:
 - **Memory** — pressure / used / compressed / swap cards; charts for memory used, swap, compressed and pressure state; **Memory leaders** grouped by app and ranked by physical footprint (Docker's VM shows its reserved guest RAM, e.g. ~8.4 GB, not its much smaller RSS). Memory-pressure verdicts and alerts name the biggest holder — and when it is Docker, explain the reservation: `Sluggish risk: memory pressure warning · swap 4.5 GB — Docker VM: 7.7 GB limit, containers use 2.0 GB`. A **Docker VM · memory** card compares the VM's host footprint, its configured memory limit (`GET /info` → `MemTotal`) and what the containers actually use in-VM, with a hint to lower Docker Desktop's memory limit when containers use under half of it.
 - **Disk** — capacity bar, available / strict-free / Docker-image cards, free-space and Docker-image charts, **host disk read/write throughput** charts (MB/s from `IOBlockStorageDriver` statistics), and **Top disk writers** with each process's current read/write rate from `proc_pid_rusage` deltas.
 - **Network** — host download/upload from 64-bit interface counters, rate charts, cumulative per-container network I/O from the Docker stats stream.
-- **Processes** — searchable, sortable explorer (CPU / Memory / Disk / Name) over every process sampled: name, PID, CPU% (100% = one core), physical footprint and current disk read/write rates; top 150 matches shown. Sampled at 5 s in menu-bar mode, 1 s while the popover is open.
+- **Processes** — searchable, sortable explorer (CPU / Memory / Disk / Name) over every process sampled: name, PID, CPU% (100% = one core), physical footprint and current disk read/write rates; top 150 matches shown. **Group by app** toggle folds helpers into their app (real icons, summed CPU / footprint / disk, process count). Sampled at 5 s in menu-bar mode, 1 s while the popover is open.
 - **Power & Thermal** — thermal state (`thermalState`, the primary heat signal), typical CPU die temperature (hotter-half mean; hottest single sensor, sensor count and source in the detail line), battery, charging watts, adapter watts, Low Power Mode, **fan RPM** (shown only on fanned Macs), **GPU utilization, memory and die temperature** (IOAccelerator `Device Utilization %`, in-use/allocated memory; typical GPU die temperature from SMC `Tg*`/`Tf*` sensors read every ~4 s), whole-Mac system power from SMC `PSTR` where the firmware exposes it, die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list (top CPU culprits, GPU when ≥ 20% utilized, and charging). The fanless vs fanned thermal profile is chosen automatically from the SMC fan count (`FNum`); a missing SMC key falls back to the conservative fanless profile.
 
 ### Settings
@@ -278,7 +278,7 @@ Development hooks (environment variables when launching the app binary):
 ### v0.3 — history & insight
 
 - [x] **SQLite history persistence** — completed 5-minute rollups and alert events are stored in `~/Library/Application Support/Eye of Providence/history.sqlite` (30-day retention on disk, last 7 days loaded into memory); the chart range picker gained **7d**.
-- [x] **Process explorer** — searchable, sortable (CPU / Memory / Disk / Name) process table in the dashboard with PID, CPU%, physical footprint and current disk R/W rates. (Per-app grouping and 1 m / 5 m columns still open.)
+- [x] **Process explorer** — searchable, sortable (CPU / Memory / Disk / Name) process table in the dashboard with PID, CPU%, physical footprint and current disk R/W rates; optional **Group by app** mode aggregates helpers per app with icons. (1 m / 5 m average columns still open.)
 - [x] **Safe actions from culprits** — right-click → Pause/Resume Container…, Stop Container… (confirmation dialog, Docker pause/unpause/stop) on container rows; right-click → Quit App… (normal terminate, confirmation) on host app rows. Never automatic.
 - [x] **Session report** — Settings → About → **Copy 1 h report** copies a plain-text summary of the last hour from history: min / mean / max for CPU total, heat tier, memory used, compressed memory, swap, CPU die temperature, disk free, disk write and network download, plus alerts that fired in the window and the current verdict.
 - [x] **Pinned culprit group** — Settings → General defines a group name and comma-separated exact process names; matching processes fold into one Top Consumers row (and feed the verdict / CPU culprit alert), e.g. "Helix stack: 380% for 6 min". One group in this release.

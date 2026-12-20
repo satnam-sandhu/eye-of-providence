@@ -176,9 +176,50 @@ private struct ProcessesSection: View {
         var id: String { rawValue }
     }
 
+    struct GroupRow: Identifiable {
+        let id: String
+        let name: String
+        let count: Int
+        let cpu: Double
+        let memory: UInt64
+        let read: Double
+        let write: Double
+        let bundlePath: String?
+    }
+
     @ObservedObject var model: MonitorModel
     @State private var query = ""
     @State private var sort: SortKey = .cpu
+    @State private var groupByApp = false
+
+    private var groupRows: [GroupRow] {
+        let all = model.snapshot?.processes ?? []
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        struct Agg { var cpu = 0.0; var memory: UInt64 = 0; var read = 0.0; var write = 0.0; var count = 0; var name: String; var path: String? }
+        var groups: [String: Agg] = [:]
+        for process in all {
+            let identity = model.processIdentities[process.pid] ?? ProcessIdentity.fallback(name: process.name)
+            var agg = groups[identity.groupID] ?? Agg(name: identity.displayName, path: identity.bundlePath)
+            agg.cpu += process.cpuPercent
+            agg.memory &+= process.residentBytes
+            agg.read += process.diskReadBytesPerSecond
+            agg.write += process.diskWriteBytesPerSecond
+            agg.count += 1
+            agg.path = identity.bundlePath ?? agg.path
+            groups[identity.groupID] = agg
+        }
+        var rows = groups.map { GroupRow(id: $0.key, name: $0.value.name, count: $0.value.count, cpu: $0.value.cpu, memory: $0.value.memory, read: $0.value.read, write: $0.value.write, bundlePath: $0.value.path) }
+        if !trimmed.isEmpty {
+            rows = rows.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+        }
+        switch sort {
+        case .cpu: rows.sort { $0.cpu > $1.cpu }
+        case .memory: rows.sort { $0.memory > $1.memory }
+        case .disk: rows.sort { ($0.read + $0.write) > ($1.read + $1.write) }
+        case .name: rows.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        return Array(rows.prefix(150))
+    }
 
     private var rows: [ProcessSample] {
         let all = model.snapshot?.processes ?? []
@@ -200,6 +241,9 @@ private struct ProcessesSection: View {
                 TextField("Search processes…", text: $query)
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 280)
+                Toggle("Group by app", isOn: $groupByApp)
+                    .toggleStyle(.checkbox)
+                    .font(.system(size: 12))
                 Spacer()
                 Picker("Sort", selection: $sort) {
                     ForEach(SortKey.allCases) { key in Text(key.rawValue).tag(key) }
@@ -208,11 +252,11 @@ private struct ProcessesSection: View {
                 .labelsHidden()
                 .frame(width: 300)
             }
-            Card(title: "Processes · \(rows.count) shown · sampled every 5 s (1 s with popover open)") {
+            Card(title: "Processes · \(groupByApp ? groupRows.count : rows.count) shown · sampled every 5 s (1 s with popover open)") {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 8) {
                         Text("NAME").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("PID").frame(width: 56, alignment: .trailing)
+                        Text(groupByApp ? "PROCS" : "PID").frame(width: 56, alignment: .trailing)
                         Text("CPU").frame(width: 62, alignment: .trailing)
                         Text("MEMORY").frame(width: 80, alignment: .trailing)
                         Text("DISK R/W").frame(width: 132, alignment: .trailing)
@@ -220,7 +264,41 @@ private struct ProcessesSection: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.secondary)
                     Divider()
-                    if rows.isEmpty {
+                    if groupByApp {
+                        if groupRows.isEmpty {
+                            Text(query.isEmpty ? "Waiting for process samples…" : "No apps match “\(query)”.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                                .padding(.vertical, 8)
+                        } else {
+                            ForEach(groupRows) { group in
+                                HStack(spacing: 8) {
+                                    Image(nsImage: IconProvider.shared.icon(for: RankedCulprit(id: group.id, name: group.name, bundlePath: group.bundlePath, cpuPercent: group.cpu, memoryBytes: group.memory, processCount: group.count)))
+                                        .resizable()
+                                        .interpolation(.high)
+                                        .frame(width: 14, height: 14)
+                                    Text(group.name)
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                    Text("\(group.count)")
+                                        .frame(width: 56, alignment: .trailing)
+                                        .foregroundStyle(.tertiary)
+                                    Text(Formatters.cpuPercent(group.cpu))
+                                        .frame(width: 62, alignment: .trailing)
+                                        .foregroundStyle(group.cpu >= 50 ? Theme.statusColor(.elevated) : .primary)
+                                    Text(Formatters.megabytes(group.memory))
+                                        .frame(width: 80, alignment: .trailing)
+                                    Text("\(Self.rate(group.read)) / \(Self.rate(group.write))")
+                                        .frame(width: 132, alignment: .trailing)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .frame(height: 20)
+                            }
+                        }
+                    } else if rows.isEmpty {
                         Text(query.isEmpty ? "Waiting for process samples…" : "No processes match “\(query)”.")
                             .font(.callout)
                             .foregroundStyle(.secondary)

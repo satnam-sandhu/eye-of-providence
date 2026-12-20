@@ -103,6 +103,8 @@ final class MonitorModel: ObservableObject {
     @Published private(set) var dockerMemorySummary: DockerMemorySummary?
     /// Processes with the highest current disk read+write throughput.
     @Published private(set) var diskWriters: [ProcessSample] = []
+    /// Last resolved process identities (used by the process explorer's group-by-app mode).
+    @Published private(set) var processIdentities: [Int32: ProcessIdentity] = [:]
 
     @Published var menuBarDisplay: MenuBarDisplay {
         didSet {
@@ -479,6 +481,7 @@ final class MonitorModel: ObservableObject {
                 }
             }
             let resolverNs = MonotonicClock.nowNs() - resolverStart
+            processIdentities = identities
             let trackerStart = MonotonicClock.nowNs()
             lastRanked = tracker.update(at: now, processes: observed, identities: identities)
             let trackerNs = MonotonicClock.nowNs() - trackerStart
