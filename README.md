@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.3.0)
+## Features (v0.3.1)
 
 ### Menu bar & popover
 
@@ -80,7 +80,7 @@ Eye of Providence does:
 - **General** — menu bar display (CPU + temp / **CPU sparkline + temp** / CPU / temp / dot only), cadence (Efficiency 1 s open · 5 s hidden, or Responsive 0.5 s · 3 s), pause in Low Power Mode, **thermal profile override** (Automatic from SMC fan count, or force Fanless 82/100 °C / Fanned 90/104 °C for calibration), launch at login.
 - **Alerts** — per-rule toggles, notification availability, recent events, **Send test alert**.
 - **Docker** — engine/status/socket/running containers, show containers inside the VM row toggle.
-- **About** — live self-overhead readout against the budget, **Copy diagnostics**.
+- **About** — live self-overhead readout against the budget, **Copy diagnostics**, and **Copy 1 h report** (plain-text session summary from in-memory history).
 
 ## Install
 
@@ -278,7 +278,7 @@ Development hooks (environment variables when launching the app binary):
 - [x] **SQLite history persistence** — completed 5-minute rollups and alert events are stored in `~/Library/Application Support/Eye of Providence/history.sqlite` (30-day retention on disk, last 7 days loaded into memory); the chart range picker gained **7d**.
 - [ ] **Process explorer** — searchable/sortable process table with per-app grouping, 1 m / 5 m averages and per-process disk I/O; keep it inside CPU/Memory or as an optional section.
 - [ ] **Safe actions from culprits** — opt-in "Quit app" / "Stop container" / "Pause container" with confirmation (never default; monitor-first philosophy).
-- [ ] **Session reports** — export a thermal/CPU/memory summary for a time window (useful for "why did my battery drain during that test run?").
+- [x] **Session report** — Settings → About → **Copy 1 h report** copies a plain-text summary of the last hour from history: min / mean / max for CPU total, heat tier, memory used, compressed memory, swap, CPU die temperature, disk free, disk write and network download, plus alerts that fired in the window and the current verdict.
 - [ ] **Smarter culprit grouping** — pinned process groups (e.g. a compose project, an editor + language servers, a browser) so the verdict can say "Helix stack: 380% for 6 min".
 
 ### v0.4 — more engines & integrations

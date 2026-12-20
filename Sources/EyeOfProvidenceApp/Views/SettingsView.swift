@@ -235,6 +235,12 @@ struct SettingsView: View {
                         copied = false
                     }
                 }
+                Button("Copy 1 h report") {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    pasteboard.setString(model.sessionReportText(for: .oneHour), forType: .string)
+                }
+                .help("Plain-text summary of the last hour (in-memory history): CPU, heat tier, memory, swap, die temp, disk, network, alerts")
                 Spacer()
                 Text("No telemetry · no network access")
                     .font(.caption)

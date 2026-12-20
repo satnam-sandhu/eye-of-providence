@@ -795,6 +795,19 @@ final class MonitorModel: ObservableObject {
 
     // MARK: - Diagnostics
 
+    /// Session report for a time window from the in-memory history.
+    func sessionReportText(for range: ChartRange = .oneHour) -> String {
+        let now = snapshot?.uptime ?? ProcessInfo.processInfo.systemUptime
+        return SessionReportBuilder.build(
+            range: range,
+            history: engine.history,
+            now: now,
+            events: alertEngine.events,
+            verdict: verdict.text,
+            topology: engine.topology
+        )
+    }
+
     /// Median CPU% of the last (up to) 12 ticks — a steadier estimate than the
     /// single last interval, which is inflated whenever a window or the popover
     /// was just opened.
