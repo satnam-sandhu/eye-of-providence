@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/icon.png" width="140" alt="Eye of Providence app icon">
+</p>
+
 # Eye of Providence
 
 **A fast, lightweight activity monitor for Apple Silicon Macs that answers one question in two seconds: _why is this Mac hot or slow right now?_**
@@ -28,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.1.0)
+## Features (v0.1.1)
 
 ### Menu bar & popover
 
@@ -197,10 +201,16 @@ Sources/
                              DockerService, NotificationService, settings & dashboard windows
   eye-probe/                 Diagnostics CLI
 Tests/EyeOfProvidenceCoreTests/   106 Swift Testing tests in 24 suites
+Resources/
+  AppIcon-source.png         square 1024 artwork (drawn by scripts/draw_icon.swift)
+  AppIcon.icns               macOS app icon embedded in the bundle
+  AppIcon-1024.png           rounded master icon
 scripts/
   build_app.sh               swift build → .app bundle → ad-hoc codesign
   install.sh                 one-line installer (release zip, or build from source in a checkout)
   probe.sh                   swift run -c release eye-probe
+  draw_icon.swift            draws the square icon artwork in code (no external tools)
+  make_icon.swift/.sh        rounded macOS squircle mask + .icns + docs/icon.png
 ```
 
 ## Development
