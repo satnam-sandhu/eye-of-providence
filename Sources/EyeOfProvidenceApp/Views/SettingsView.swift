@@ -55,6 +55,14 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            Section("Pinned group") {
+                TextField("Group name", text: $model.pinnedGroupName)
+                TextField("Process names (comma-separated)", text: $model.pinnedGroupProcesses)
+                Text("Matching processes fold into one row in Top Consumers (and in the verdict/CPU alerts), e.g. the editor, language servers and test runners of one project. Case-insensitive exact process names. Leave empty to disable.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Section("Startup") {
                 Toggle(
                     "Launch at login",

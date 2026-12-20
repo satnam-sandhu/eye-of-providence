@@ -156,6 +156,22 @@ final class MonitorModel: ObservableObject {
         }
     }
 
+    /// Custom pinned group: process names matching `pinnedGroupProcesses`
+    /// (comma-separated, case-insensitive exact names) fold into one culprit row.
+    @Published var pinnedGroupName: String {
+        didSet {
+            guard oldValue != pinnedGroupName else { return }
+            defaults.set(pinnedGroupName, forKey: Self.pinnedGroupNameKey)
+        }
+    }
+
+    @Published var pinnedGroupProcesses: String {
+        didSet {
+            guard oldValue != pinnedGroupProcesses else { return }
+            defaults.set(pinnedGroupProcesses, forKey: Self.pinnedGroupProcessesKey)
+        }
+    }
+
     /// Called whenever the menu bar item should update.
     var onMenuBarUpdate: ((_ title: String, _ level: StatusLevel, _ display: MenuBarDisplay) -> Void)?
     /// Called when the popover gear button is pressed.
@@ -172,6 +188,8 @@ final class MonitorModel: ObservableObject {
     private static let lowPowerKey = "lowPowerModePauseEnabled"
     private static let showDockerKey = "showDockerContainers"
     private static let thermalProfileKey = "thermalProfileOverride"
+    private static let pinnedGroupNameKey = "pinnedGroupName"
+    private static let pinnedGroupProcessesKey = "pinnedGroupProcesses"
     private static let alertKeyPrefix = "alert."
 
     // MARK: - Dependencies
@@ -211,6 +229,8 @@ final class MonitorModel: ObservableObject {
         self.lowPowerModePauseEnabled = defaults.object(forKey: Self.lowPowerKey) as? Bool ?? true
         self.showDockerContainers = defaults.object(forKey: Self.showDockerKey) as? Bool ?? true
         self.thermalProfileOverride = ThermalProfileOverride(rawValue: defaults.string(forKey: Self.thermalProfileKey) ?? "") ?? .automatic
+        self.pinnedGroupName = defaults.string(forKey: Self.pinnedGroupNameKey) ?? "Helix stack"
+        self.pinnedGroupProcesses = defaults.string(forKey: Self.pinnedGroupProcessesKey) ?? "helix, rust-analyzer, cargo, rustc, rustc_driver"
         self.alertEngine = AlertEngine(configuration: loadedAlerts, timings: Self.loadAlertTimings())
         self.engine = SamplerEngine()
         self.lastSlowRefresh = ProcessInfo.processInfo.systemUptime
@@ -444,7 +464,20 @@ final class MonitorModel: ObservableObject {
             let ownPID = getpid()
             let observed = snap.processes.filter { $0.pid != ownPID }
             let resolverStart = MonotonicClock.nowNs()
-            let identities = resolver.identities(for: observed)
+            var identities = resolver.identities(for: observed)
+            // Pinned group: fold matching process names into one custom culprit row.
+            let pinnedName = pinnedGroupName.trimmingCharacters(in: .whitespaces)
+            let pinnedTokens = Set(
+                pinnedGroupProcesses
+                    .split(separator: ",")
+                    .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+                    .filter { !$0.isEmpty }
+            )
+            if !pinnedName.isEmpty, !pinnedTokens.isEmpty {
+                for process in observed where pinnedTokens.contains(process.name.lowercased()) {
+                    identities[process.pid] = ProcessIdentity(groupID: "pinned-group", displayName: pinnedName)
+                }
+            }
             let resolverNs = MonotonicClock.nowNs() - resolverStart
             let trackerStart = MonotonicClock.nowNs()
             lastRanked = tracker.update(at: now, processes: observed, identities: identities)

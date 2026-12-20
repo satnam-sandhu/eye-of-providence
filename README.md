@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.3.3)
+## Features (v0.3.4)
 
 ### Menu bar & popover
 
@@ -77,7 +77,7 @@ Eye of Providence does:
 
 ### Settings
 
-- **General** — menu bar display (CPU + temp / **CPU sparkline + temp** / CPU / temp / dot only), cadence (Efficiency 1 s open · 5 s hidden, or Responsive 0.5 s · 3 s), pause in Low Power Mode, **thermal profile override** (Automatic from SMC fan count, or force Fanless 82/100 °C / Fanned 90/104 °C for calibration), launch at login.
+- **General** — menu bar display (CPU + temp / **CPU sparkline + temp** / CPU / temp / dot only), cadence (Efficiency 1 s open · 5 s hidden, or Responsive 0.5 s · 3 s), pause in Low Power Mode, **thermal profile override** (Automatic from SMC fan count, or force Fanless 82/100 °C / Fanned 90/104 °C for calibration), **pinned group** (custom group name + comma-separated process names — e.g. `Helix stack`: `helix, rust-analyzer, cargo, rustc, rustc_driver` — folded into one Top Consumers row and used by verdicts/CPU alerts), launch at login.
 - **Alerts** — per-rule toggles, notification availability, recent events, **Send test alert**.
 - **Docker** — engine/status/socket/running containers, show containers inside the VM row toggle.
 - **About** — live self-overhead readout against the budget, **Copy diagnostics**, and **Copy 1 h report** (plain-text session summary from in-memory history).
@@ -280,7 +280,7 @@ Development hooks (environment variables when launching the app binary):
 - [ ] **Process explorer** — searchable/sortable process table with per-app grouping, 1 m / 5 m averages and per-process disk I/O; keep it inside CPU/Memory or as an optional section.
 - [x] **Safe actions from culprits** — right-click → Pause/Resume Container…, Stop Container… (confirmation dialog, Docker pause/unpause/stop) on container rows; right-click → Quit App… (normal terminate, confirmation) on host app rows. Never automatic.
 - [x] **Session report** — Settings → About → **Copy 1 h report** copies a plain-text summary of the last hour from history: min / mean / max for CPU total, heat tier, memory used, compressed memory, swap, CPU die temperature, disk free, disk write and network download, plus alerts that fired in the window and the current verdict.
-- [ ] **Smarter culprit grouping** — pinned process groups (e.g. a compose project, an editor + language servers, a browser) so the verdict can say "Helix stack: 380% for 6 min".
+- [x] **Pinned culprit group** — Settings → General defines a group name and comma-separated exact process names; matching processes fold into one Top Consumers row (and feed the verdict / CPU culprit alert), e.g. "Helix stack: 380% for 6 min". One group in this release.
 
 ### v0.4 — more engines & integrations
 
