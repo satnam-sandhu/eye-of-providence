@@ -43,6 +43,12 @@ public struct BatterySample: Sendable, Codable, Equatable {
 }
 
 public final class BatterySampler {
+    private var cachedRegistry: SmartBattery?
+    private var cachedRegistryAt: TimeInterval = -.infinity
+    /// The IORegistry read costs ~1.5 ms; charging watts change slowly, so it
+    /// is refreshed every 10 s instead of on every tick.
+    private let registryRefreshInterval: TimeInterval = 10.0
+
     public init() {}
 
     public func sample() -> BatterySample {
@@ -75,7 +81,12 @@ public final class BatterySampler {
                 minutes = raw
             }
 
-            let registry = Self.readSmartBattery()
+            let now = ProcessInfo.processInfo.systemUptime
+            if cachedRegistry == nil || now - cachedRegistryAt >= registryRefreshInterval {
+                cachedRegistry = Self.readSmartBattery()
+                cachedRegistryAt = now
+            }
+            let registry = cachedRegistry ?? SmartBattery()
             var chargingWatts: Double?
             if charging, let voltage = registry.voltageMillivolts, let amperage = registry.amperageMilliamps,
                voltage > 0, amperage > 0 {

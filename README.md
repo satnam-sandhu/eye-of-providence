@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.1.1)
+## Features (v0.1.2)
 
 ### Menu bar & popover
 
@@ -136,16 +136,27 @@ The build script ad-hoc signs the bundle (required for a menu bar item). On firs
 - **No disk writes** for history: 1 s samples (last 10 min), 10 s rollups (6 h) and 60 s rollups (24 h) live in fixed-size in-memory ring buffers (a couple of MB). History resets on quit.
 - **No sudo, no privileged helper, no kernel extension.**
 
-Measured on a MacBook Air M5 (16 GB, macOS 27.2.1):
+Measured on a MacBook Air M5 (16 GB, macOS 27.2.1), display awake, fresh process:
 
 | Scenario | CPU (one core = 100%) | Physical memory footprint |
 |---|---|---|
-| Sampling engine, 1 Hz (`eye-probe --watch 10`) | 0.42% | 11.2 MB |
-| Sampling engine, 5 s cadence (`--watch 15 --interval 5000`) | 0.08% | 11.1 MB |
-| App idle, menu bar only | ~0.0% | 23 MB |
-| App with popover open (rendered preview) | — | ~66 MB |
+| Sampling engine, 1 Hz (`eye-probe --watch 10`) | 0.39% | 4.9 MB |
+| Sampling engine, 5 s cadence (`--watch 15 --interval 5000`) | 0.10% | 4.8 MB |
+| **App, menu-bar only, 5 s cadence** | **0.35–0.37%** | **22–23 MB** |
+| App, menu-bar only, after the popover has been opened once | ~0.35% | ~33 MB |
+| App, popover open (interactive, released again on close) | ~0.7–1.1% | ~60–66 MB |
+| App while the display is asleep | 0% (sampling paused) | — |
 
-The self-imposed budget is **< 0.5% average CPU and < 60 MB footprint**; the live figure is shown in Settings → About. The popover-open footprint is currently the one number above target (see Roadmap).
+**Steady-state budget: under 0.5% of one core and under 30 MB footprint in menu-bar mode** — measured 0.35–0.37% and 23 MB. Interactive surfaces (popover open) cost more while you are looking at them; closed windows and the closed popover tear down their SwiftUI trees.
+
+What keeps it light:
+
+- Process identities are resolved through LaunchServices **once per process** and cached (re-resolving every tick was the single biggest cost — ~25 ms/tick before v0.1.2).
+- SMC die temperatures are re-read at most every 2 s; the IORegistry battery read is cached for 10 s.
+- The menu bar text is refreshed at most every 10 s (2 s while the popover is open); dot colour changes are instant. Re-laying out the `NSStatusItem` every tick was the second-biggest cost.
+- Docker container stats stream only while the popover is open and are coalesced into the 1 Hz UI tick instead of publishing per stream message.
+- Window history is downsampled to ≤ 240 points per chart regardless of range, and closed dashboard/settings windows release their views.
+- Sampling pauses while the display sleeps, and optionally in Low Power Mode.
 
 ## How it works
 
@@ -283,7 +294,7 @@ Development hooks (environment variables when launching the app binary):
 
 - **Private APIs can drift.** macOS 27 already froze the public IOReport energy channels (which is why v0.1 does not show per-rail CPU/GPU watts). Every private read goes through runtime lookup and optional values.
 - **History is in memory** — quitting resets charts and events; long history arrives with v0.3's optional SQLite log.
-- **Popover-open footprint is ~66 MB**, above the 60 MB target (idle is ~23 MB).
+- **Popover-open footprint peaks around 60–66 MB** — menu-bar idle is 22–23 MB (≈ 33 MB after the popover has been opened once, as SwiftUI/AppKit caches stay warm).
 - **Ad-hoc signed.** Built locally it runs fine; a copy downloaded from the internet needs right-click → Open (until v1.0 notarization). "Launch at login" may refuse an app running from `dist/`; install to `/Applications` first.
 - **Thermal thresholds are first-pass values** (80/95 °C fanless, 90/100 °C fanned) calibrated against one M5 Air; expect tuning on other chips.
 - **No disk I/O throughput yet**, and network per-process is intentionally out of scope (would need private APIs).

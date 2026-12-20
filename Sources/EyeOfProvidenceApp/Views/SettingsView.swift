@@ -198,9 +198,10 @@ struct SettingsView: View {
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                 }
-                Text("Budget: under 0.5% average CPU and 60 MB physical memory footprint.")
+                Text("Steady-state budget: under 0.5% CPU in the menu bar and under 30 MB footprint. Popover open peaks higher while you are looking at it.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 0)

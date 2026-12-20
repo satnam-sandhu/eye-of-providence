@@ -108,8 +108,10 @@ final class DockerService: ObservableObject {
     }
 
     private func receive(_ stats: DockerContainerStats) {
+        // Coalesce: don't publish per stream message (4 containers ≈ 4 UI
+        // updates/s). The 1 Hz sampling tick picks up the latest values and
+        // publishes once.
         statsByContainerID[stats.containerID] = stats
-        onUpdate?()
     }
 
     private func streamEnded(_ id: String) {

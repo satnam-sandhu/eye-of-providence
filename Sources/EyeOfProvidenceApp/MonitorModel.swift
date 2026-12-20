@@ -358,6 +358,8 @@ final class MonitorModel: ObservableObject {
     }
 
     private func sampleNow(includeProcesses: Bool) {
+        let profiling = ProcessInfo.processInfo.environment["EOP_PROFILE"] != nil
+        let tickStart = MonotonicClock.nowNs()
         let uptimeBefore = ProcessInfo.processInfo.systemUptime
         if uptimeBefore - lastSlowRefresh >= 60 {
             engine.refreshSlowFields()
@@ -369,6 +371,7 @@ final class MonitorModel: ObservableObject {
         }
 
         let snap = engine.takeSnapshot(includeProcesses: includeProcesses)
+        let engineNs = MonotonicClock.nowNs() - tickStart
         let now = snap.uptime
 
         let heatAverage = engine.history.heatTierLoad.average(lastSeconds: 60, endingAt: now)
@@ -383,10 +386,19 @@ final class MonitorModel: ObservableObject {
             // in Settings → About against the budget instead.
             let ownPID = getpid()
             let observed = snap.processes.filter { $0.pid != ownPID }
+            let resolverStart = MonotonicClock.nowNs()
             let identities = resolver.identities(for: observed)
+            let resolverNs = MonotonicClock.nowNs() - resolverStart
+            let trackerStart = MonotonicClock.nowNs()
             lastRanked = tracker.update(at: now, processes: observed, identities: identities)
+            let trackerNs = MonotonicClock.nowNs() - trackerStart
             topMemoryProcesses = snap.topByMemory(6)
             refreshDockerChildren()
+            if profiling {
+                let toMs: (UInt64) -> String = { String(format: "%.2f", Double($0) / 1_000_000.0) }
+                let line = "EOP_TICK visible=\(popoverVisible) engine=\(toMs(engineNs))ms resolver=\(toMs(resolverNs))ms tracker=\(toMs(trackerNs))ms processes=\(observed.count)\n"
+                FileHandle.standardError.write(Data(line.utf8))
+            }
         }
 
         let newVerdict = verdictBuilder.make(
@@ -433,6 +445,16 @@ final class MonitorModel: ObservableObject {
         sensorDiagnostics = engine.sensorDiagnostics(from: snap)
         snapshot = snap
         publishMenuBar()
+        if profiling {
+            let totalMs = Double(MonotonicClock.nowNs() - tickStart) / 1_000_000.0
+            let line = String(
+                format: "EOP_TICK_TOTAL %.2fms self=%.2f%% footprint=%.1fMB\n",
+                totalMs,
+                snap.selfUsage?.cpuPercent ?? 0,
+                Double(snap.selfUsage?.footprintBytes ?? 0) / 1_048_576.0
+            )
+            FileHandle.standardError.write(Data(line.utf8))
+        }
     }
 
     // MARK: - Alerts

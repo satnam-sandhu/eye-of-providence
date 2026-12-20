@@ -6,86 +6,138 @@ import SwiftUI
 /// detection: engine processes (VM + helpers) fold into one Docker group,
 /// other app-bundle processes (including `.helper` variants) fold into their
 /// app, and everything else groups by cleaned process name.
+///
+/// LaunchServices lookups (`NSRunningApplication`, `NSWorkspace.runningApplications`)
+/// cost tens of milliseconds per batch, so identities are resolved once per
+/// process and cached until the pid disappears or its name/path changes. After
+/// warm-up a tick only does dictionary lookups (a fraction of a millisecond).
 @MainActor
 final class ProcessIdentityResolver {
+    private struct Cached {
+        let name: String
+        let path: String?
+        let directEngine: DockerProcessMatcher.EngineMatch?
+        let isGenericVM: Bool
+        let normalIdentity: ProcessIdentity
+    }
+
+    private var cache: [Int32: Cached] = [:]
+    private var runningAppsCache: (fetchedAt: TimeInterval, mainByBundle: [String: NSRunningApplication])?
+
     func identities(for processes: [ProcessSample]) -> [Int32: ProcessIdentity] {
-        // 1. Detect container-engine processes across all samples (cheap string checks).
-        var engineMatch: DockerProcessMatcher.EngineMatch?
-        var dockerPIDs: [Int32: DockerProcessMatcher.EngineMatch] = [:]
+        // Drop entries for processes that no longer exist (also guards against pid reuse).
+        if cache.count > processes.count + 16 {
+            let live = Set(processes.map(\.pid))
+            cache = cache.filter { live.contains($0.key) }
+        }
+
+        // 1. Resolve only unknown or changed processes (LaunchServices lives here).
         for process in processes {
-            if let match = DockerProcessMatcher.directMatch(name: process.name, executablePath: process.executablePath) {
-                dockerPIDs[process.pid] = match
-                if engineMatch == nil { engineMatch = match }
+            if let cached = cache[process.pid],
+               cached.name == process.name,
+               cached.path == process.executablePath {
+                continue
             }
-        }
-        if let engineMatch {
-            // Docker Desktop's VM is the generic Virtualization.framework service
-            // (a system path), so it is attributed to whichever engine is running.
-            for process in processes where dockerPIDs[process.pid] == nil {
-                if DockerProcessMatcher.isGenericVirtualizationVM(name: process.name, executablePath: process.executablePath) {
-                    dockerPIDs[process.pid] = engineMatch
-                }
-            }
+            let direct = DockerProcessMatcher.directMatch(
+                name: process.name,
+                executablePath: process.executablePath
+            )
+            let genericVM = DockerProcessMatcher.isGenericVirtualizationVM(
+                name: process.name,
+                executablePath: process.executablePath
+            )
+            cache[process.pid] = Cached(
+                name: process.name,
+                path: process.executablePath,
+                directEngine: direct,
+                isGenericVM: genericVM,
+                normalIdentity: resolveNormalIdentity(for: process)
+            )
         }
 
-        // 2. Only processes that could plausibly matter cost a LaunchServices
-        //    lookup, but engine processes are always grouped.
-        let interesting = processes.filter {
-            dockerPIDs[$0.pid] != nil || $0.cpuPercent >= 0.1 || $0.residentBytes >= 50 * 1_048_576
-        }
-        guard !interesting.isEmpty else { return [:] }
-
-        let running = NSWorkspace.shared.runningApplications
-        var mainByBundle: [String: NSRunningApplication] = [:]
-        for app in running {
-            guard let bundleID = app.bundleIdentifier else { continue }
-            if let existing = mainByBundle[bundleID] {
-                if existing.activationPolicy != .regular, app.activationPolicy == .regular {
-                    mainByBundle[bundleID] = app
-                }
-            } else {
-                mainByBundle[bundleID] = app
+        // 2. Engine detection from cached direct matches (cheap dictionary lookups).
+        var engine: DockerProcessMatcher.EngineMatch?
+        for process in processes {
+            if let direct = cache[process.pid]?.directEngine {
+                engine = direct
+                break
             }
         }
 
+        // 3. Build identities for engine processes and UI-relevant processes.
         var result: [Int32: ProcessIdentity] = [:]
-        for process in interesting {
-            if let match = dockerPIDs[process.pid] {
+        for process in processes {
+            guard let cached = cache[process.pid] else { continue }
+            if let direct = cached.directEngine {
                 result[process.pid] = ProcessIdentity(
                     groupID: DockerProcessMatcher.groupID,
-                    displayName: match.label,
-                    bundlePath: match.bundlePath
+                    displayName: direct.label,
+                    bundlePath: direct.bundlePath
                 )
                 continue
             }
-
-            guard let app = NSRunningApplication(processIdentifier: process.pid),
-                  let bundleID = app.bundleIdentifier
-            else {
-                // XPC services and system daemons have no app bundle identity.
-                let name = Self.cleanName(process.name)
-                result[process.pid] = ProcessIdentity(groupID: "name:" + name, displayName: name)
+            // Docker Desktop's VM is the generic Virtualization.framework service;
+            // attribute it to whichever engine is running right now.
+            if cached.isGenericVM, let engine {
+                result[process.pid] = ProcessIdentity(
+                    groupID: DockerProcessMatcher.groupID,
+                    displayName: engine.label,
+                    bundlePath: engine.bundlePath
+                )
                 continue
             }
-
-            var target = app
-            let lowered = bundleID.lowercased()
-            if let helperRange = lowered.range(of: ".helper") {
-                let parentBundleID = String(bundleID[..<helperRange.lowerBound])
-                if let parent = mainByBundle[parentBundleID] {
-                    target = parent
-                }
-            }
-
-            let rawName = target.localizedName ?? app.localizedName ?? process.name
-            let name = Self.cleanName(rawName)
-            result[process.pid] = ProcessIdentity(
-                groupID: target.bundleIdentifier ?? "name:" + name,
-                displayName: name,
-                bundlePath: target.bundleURL?.path
-            )
+            guard process.cpuPercent >= 0.1 || process.residentBytes >= 50 * 1_048_576 else { continue }
+            result[process.pid] = cached.normalIdentity
         }
         return result
+    }
+
+    private func resolveNormalIdentity(for process: ProcessSample) -> ProcessIdentity {
+        guard let app = NSRunningApplication(processIdentifier: process.pid),
+              let bundleID = app.bundleIdentifier
+        else {
+            // XPC services and system daemons have no app bundle identity.
+            let name = Self.cleanName(process.name)
+            return ProcessIdentity(groupID: "name:" + name, displayName: name)
+        }
+
+        var target = app
+        let lowered = bundleID.lowercased()
+        if let helperRange = lowered.range(of: ".helper") {
+            let parentBundleID = String(bundleID[..<helperRange.lowerBound])
+            if let parent = mainRunningApps()[parentBundleID] {
+                target = parent
+            }
+        }
+
+        let rawName = target.localizedName ?? app.localizedName ?? process.name
+        let name = Self.cleanName(rawName)
+        return ProcessIdentity(
+            groupID: target.bundleIdentifier ?? "name:" + name,
+            displayName: name,
+            bundlePath: target.bundleURL?.path
+        )
+    }
+
+    /// Bundle-id → main running app map, cached briefly (helpers only need it on first sight).
+    private func mainRunningApps() -> [String: NSRunningApplication] {
+        let now = ProcessInfo.processInfo.systemUptime
+        if let cached = runningAppsCache, now - cached.fetchedAt < 15 {
+            return cached.mainByBundle
+        }
+        var map: [String: NSRunningApplication] = [:]
+        for app in NSWorkspace.shared.runningApplications {
+            guard let bundleID = app.bundleIdentifier else { continue }
+            if let existing = map[bundleID] {
+                if existing.activationPolicy != .regular, app.activationPolicy == .regular {
+                    map[bundleID] = app
+                }
+            } else {
+                map[bundleID] = app
+            }
+        }
+        runningAppsCache = (now, map)
+        return map
     }
 
     static func cleanName(_ raw: String) -> String {

@@ -10,8 +10,39 @@ struct SeriesPoint: Identifiable, Equatable {
 }
 
 @MainActor
-func makeSeriesPoints(model: MonitorModel, metric: HistoryMetric, range: ChartRange) -> [SeriesPoint] {
-    model.historyValues(for: metric, range: range).map {
+func makeSeriesPoints(
+    model: MonitorModel,
+    metric: HistoryMetric,
+    range: ChartRange,
+    maxPoints: Int = 240
+) -> [SeriesPoint] {
+    let raw = model.historyValues(for: metric, range: range)
+    let sampled: [TimedValue]
+    if raw.count > maxPoints, maxPoints > 1 {
+        // Downsample by bucket-averaging so Swift Charts never renders more
+        // than ~240 marks per series (a 6 h range would otherwise be 2,160
+        // marks per chart, several charts deep).
+        let bucketSize = Int((Double(raw.count) / Double(maxPoints)).rounded(.up))
+        var reduced: [TimedValue] = []
+        reduced.reserveCapacity(maxPoints + 1)
+        var index = 0
+        while index < raw.count {
+            let end = min(index + bucketSize, raw.count)
+            var valueSum = 0.0
+            var timeSum = 0.0
+            for position in index..<end {
+                valueSum += raw[position].value
+                timeSum += raw[position].time
+            }
+            let count = Double(end - index)
+            reduced.append(TimedValue(time: timeSum / count, value: valueSum / count))
+            index = end
+        }
+        sampled = reduced
+    } else {
+        sampled = raw
+    }
+    return sampled.map {
         SeriesPoint(time: $0.time, date: model.date(forUptime: $0.time), value: $0.value)
     }
 }

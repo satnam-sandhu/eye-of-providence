@@ -18,6 +18,13 @@ public final class SamplerEngine {
     private let selfTracker = SelfUsageTracker()
     private let profilingEnabled = ProcessInfo.processInfo.environment["EOP_PROFILE"] != nil
 
+    /// SMC die-temperature reads cost ~4 ms per tick; they change slowly, so
+    /// re-read at most this often (at 5 s cadence that is every tick; at 1 Hz
+    /// every other tick). Thermal alerts use 2-minute dwells, so nothing is lost.
+    private let temperatureInterval: TimeInterval = 2.0
+    private var lastTemperatureReading: TemperatureReading?
+    private var lastTemperatureTime: TimeInterval = -.infinity
+
     public init(topology: ChipInfo = Topology.current()) {
         self.topology = topology
         self.cpuSampler = CPUSampler(topology: topology)
@@ -57,7 +64,14 @@ public final class SamplerEngine {
         lap("disk")
         let battery = batterySampler.sample()
         lap("battery")
-        let temperature = temperatureChain.read()
+        let temperature: TemperatureReading?
+        if now - lastTemperatureTime >= temperatureInterval {
+            lastTemperatureReading = temperatureChain.read()
+            lastTemperatureTime = now
+            temperature = lastTemperatureReading
+        } else {
+            temperature = lastTemperatureReading
+        }
         lap("temperature")
         let thermal = thermalSampler.sample(temperature: temperature)
         let processes = includeProcesses ? processSampler.sample() : []

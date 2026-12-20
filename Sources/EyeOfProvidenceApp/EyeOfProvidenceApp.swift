@@ -16,12 +16,18 @@ struct EyeOfProvidenceApplication: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate {
     private let model = MonitorModel()
     private var statusItem: NSStatusItem?
     private let popover = NSPopover()
     private var settingsWindow: NSWindow?
     private var dashboardWindow: NSWindow?
+    private var lastMenuBarTitle: String?
+    private var lastMenuBarLevel: StatusLevel?
+    private var lastMenuBarDisplay: MonitorModel.MenuBarDisplay?
+    private var lastStatusUpdateAt: TimeInterval = 0
+    private var popoverIsVisible = false
+    private var dotImages: [StatusLevel: NSImage] = [:]
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         // Accessory policy: no Dock icon, even when launched as a bare binary.
@@ -52,6 +58,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(3))
                 self?.togglePopover()
+            }
+        }
+        // Development hook: `EOP_AUTO_OPEN_DASHBOARD=1` opens the dashboard shortly after launch.
+        if environment["EOP_AUTO_OPEN_DASHBOARD"] == "1" {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(3))
+                self?.openDashboard()
             }
         }
         // Development hook: `EOP_RENDER_POPOVER=/path/prefix` samples for a few
@@ -144,7 +157,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     private func updateStatusItem(title: String, level: StatusLevel, display: MonitorModel.MenuBarDisplay) {
         guard let button = statusItem?.button else { return }
-        button.image = Self.dotImage(color: Theme.statusNSColor(level))
+        // Skip redundant AppKit status-item updates: re-assigning the title or
+        // image forces a status-bar layout + WindowServer redraw (~0.3% CPU if
+        // done every tick). Dot/colour changes and display-mode changes apply
+        // immediately; text-only changes are throttled (10 s hidden, 2 s with
+        // the popover open) and the latest reading is applied next time.
+        let now = ProcessInfo.processInfo.systemUptime
+        let levelOrDisplayChanged = level != lastMenuBarLevel || display != lastMenuBarDisplay
+        let titleChanged = title != lastMenuBarTitle
+        guard levelOrDisplayChanged || titleChanged else { return }
+        if !levelOrDisplayChanged, titleChanged {
+            let minimumInterval: TimeInterval = popoverIsVisible ? 2.0 : 10.0
+            if now - lastStatusUpdateAt < minimumInterval { return }
+        }
+        lastStatusUpdateAt = now
+        lastMenuBarTitle = title
+        lastMenuBarLevel = level
+        lastMenuBarDisplay = display
+
+        button.image = dotImage(for: level)
         button.imagePosition = title.isEmpty ? .imageOnly : .imageLeading
         button.title = title
         button.font = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .regular)
@@ -156,6 +187,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         case .high:
             button.toolTip = "Eye of Providence — high"
         }
+    }
+
+    private func dotImage(for level: StatusLevel) -> NSImage {
+        if let cached = dotImages[level] { return cached }
+        let image = Self.dotImage(color: Theme.statusNSColor(level))
+        dotImages[level] = image
+        return image
     }
 
     /// Small anti-aliased status dot. Neutral grey when healthy, orange/red otherwise.
@@ -183,13 +221,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     // MARK: - Popover
 
     private func configurePopover() {
-        let hosting = NSHostingController(rootView: PopoverRootView(model: model))
-        hosting.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = hosting
         popover.contentSize = NSSize(width: Theme.popoverWidth, height: 440)
         popover.behavior = .transient
         popover.animates = true
         popover.delegate = self
+    }
+
+    /// The popover's SwiftUI tree is created when the popover is first opened
+    /// and released when it closes, so an unused popover costs nothing.
+    private func ensurePopoverContent() {
+        guard popover.contentViewController == nil else { return }
+        let hosting = NSHostingController(rootView: PopoverRootView(model: model))
+        hosting.sizingOptions = [.preferredContentSize]
+        popover.contentViewController = hosting
     }
 
     private func togglePopover() {
@@ -206,17 +250,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             NSApp.activate()
             return
         }
+        ensurePopoverContent()
         NSApp.activate()
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
     }
 
     func popoverDidShow(_ notification: Notification) {
+        popoverIsVisible = true
         model.setPopoverVisible(true)
     }
 
     func popoverDidClose(_ notification: Notification) {
+        popoverIsVisible = false
         model.setPopoverVisible(false)
+        // Release the SwiftUI popover tree so it stops observing the model
+        // while closed; it is rebuilt in ~ms the next time it opens.
+        popover.contentViewController = nil
     }
 
     // MARK: - Context menu
@@ -282,6 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             window.setContentSize(NSSize(width: 960, height: 660))
             window.minSize = NSSize(width: 900, height: 600)
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             window.setFrameAutosaveName("DashboardWindow")
             dashboardWindow = window
@@ -300,11 +351,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             window.title = "Eye of Providence Settings"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
+            window.delegate = self
             window.center()
             window.setFrameAutosaveName("SettingsWindow")
             settingsWindow = window
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - Window teardown
+
+    /// Closed windows release their SwiftUI hosting tree so they stop observing
+    /// the model and don't keep Charts/SwiftUI memory alive in the background.
+    func windowWillClose(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        if window === dashboardWindow {
+            window.contentViewController = nil
+            dashboardWindow = nil
+        } else if window === settingsWindow {
+            window.contentViewController = nil
+            settingsWindow = nil
+        }
     }
 }
