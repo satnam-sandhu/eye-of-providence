@@ -28,6 +28,17 @@ final class DockerService: ObservableObject {
     private var lastListRefresh: TimeInterval = 0
     private let listRefreshInterval: TimeInterval = 10
 
+    // Rolling per-container CPU samples (one per stream message, ~1 Hz) so the
+    // container rows show the same 1-minute average as host rows instead of a
+    // noisy 1-second burst.
+    private struct CPUSample {
+        let time: TimeInterval
+        let cpuPercent: Double
+    }
+    private var cpuSamples: [String: [CPUSample]] = [:]
+    private let averageWindow: TimeInterval = 60
+    private let sampleRetention: TimeInterval = 300
+
     init() {
         discover()
     }
@@ -86,6 +97,7 @@ final class DockerService: ObservableObject {
                 stream.stop()
                 streams[id] = nil
                 statsByContainerID[id] = nil
+                cpuSamples[id] = nil
             }
             for container in list where streams[container.id] == nil {
                 let stream = DockerStatsStream(
@@ -112,6 +124,20 @@ final class DockerService: ObservableObject {
         // updates/s). The 1 Hz sampling tick picks up the latest values and
         // publishes once.
         statsByContainerID[stats.containerID] = stats
+
+        let now = ProcessInfo.processInfo.systemUptime
+        var samples = cpuSamples[stats.containerID] ?? []
+        samples.append(CPUSample(time: now, cpuPercent: stats.cpuPercent))
+        samples.removeAll { $0.time < now - sampleRetention }
+        cpuSamples[stats.containerID] = samples
+    }
+
+    /// Mean CPU% over the trailing 60 s of stream samples (one core = 100%).
+    private func averageCPU(for id: String, at now: TimeInterval) -> Double {
+        guard let samples = cpuSamples[id] else { return 0 }
+        let recent = samples.filter { $0.time >= now - averageWindow }
+        guard !recent.isEmpty else { return 0 }
+        return recent.reduce(0.0) { $0 + $1.cpuPercent } / Double(recent.count)
     }
 
     private func streamEnded(_ id: String) {
@@ -126,17 +152,20 @@ final class DockerService: ObservableObject {
         available = false
         containers = []
         statsByContainerID = [:]
+        cpuSamples = [:]
         onUpdate?()
     }
 
     /// Container rows for the Docker culprit group, sorted by CPU then memory.
+    /// CPU uses the same trailing 1-minute average as host rows (100% = one core).
     func culpritChildren() -> [CulpritChild] {
-        containers.map { info in
+        let now = ProcessInfo.processInfo.systemUptime
+        return containers.map { info in
             let stats = statsByContainerID[info.id]
             return CulpritChild(
                 id: info.id,
                 name: info.displayName,
-                cpuPercent: stats?.cpuPercent ?? 0,
+                cpuPercent: averageCPU(for: info.id, at: now),
                 memoryBytes: stats?.memoryBytes ?? 0
             )
         }

@@ -6,9 +6,17 @@ import SwiftUI
 /// one row with container children nested inline.
 struct CulpritListView: View {
     let culprits: [RankedCulprit]
+    /// Logical core count, used only for the "100% = one core" tooltip.
+    var logicalCores: Int = 0
 
     /// nil = automatic (expanded when Docker is the top consumer).
     @State private var dockerExpanded: Bool?
+
+    private var unitHelp: String {
+        let base = "CPU percentages use one fully busy core = 100%, the same convention as Docker stats and Activity Monitor's per-process column."
+        let maxText = logicalCores > 0 ? " This Mac has \(logicalCores) cores, so a process or container tops out at \(logicalCores * 100)%." : ""
+        return base + maxText + " Rows show a trailing 1-minute average. The CPU tile above is normalized to 0–100% across all cores."
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -18,7 +26,7 @@ struct CulpritListView: View {
                     .tracking(0.6)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("1 min average")
+                Text("1 min avg · 100% = 1 core")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
             }
@@ -50,6 +58,7 @@ struct CulpritListView: View {
                 }
             }
         }
+        .help(unitHelp)
     }
 
     private func isDockerExpanded(_ culprit: RankedCulprit) -> Bool {

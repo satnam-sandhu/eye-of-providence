@@ -37,7 +37,9 @@ public enum DockerResponseParser {
 public enum DockerStatsParser {
     /// Parses one `/containers/{id}/stats` JSON document. CPU% follows the
     /// Docker CLI formula: (cpuΔ / systemΔ) × online CPUs × 100, where 100% is
-    /// one fully busy core. Memory excludes inactive file cache like the CLI.
+    /// one fully busy core and the ceiling is onlineCPUs × 100 (1,000% on a
+    /// 10-core machine; the ratio is clamped there). Memory excludes inactive
+    /// file cache like the CLI.
     public static func parse(_ data: Data) -> DockerContainerStats? {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return nil
@@ -62,7 +64,12 @@ public enum DockerStatsParser {
             let cpuDelta = Double(total - previousTotal)
             let systemDelta = Double(system - previousSystem)
             let cpus = onlineCPUs > 0 ? Double(onlineCPUs) : 1.0
-            cpuPercent = max(0, (cpuDelta / systemDelta) * cpus * 100.0)
+            // A container cannot consume more CPU time than elapsed across all
+            // vCPUs. Streaming stats occasionally jitter above that (producing
+            // values like 1,111% on a 10-core machine), so clamp to the core
+            // count: 100% = one fully busy core, maximum = onlineCPUs × 100%.
+            let ratio = min(max(cpuDelta / systemDelta, 0), 1.0)
+            cpuPercent = ratio * cpus * 100.0
         }
 
         // Memory (usage minus inactive file cache, matching the Docker CLI)

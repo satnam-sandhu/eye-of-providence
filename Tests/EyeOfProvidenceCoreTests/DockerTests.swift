@@ -157,6 +157,31 @@ struct DockerStatsParserTests {
         #expect(stats.containerID == "07678113aed53ee4b2db1fe18c773f751cfb6d431b1c21c2eb3271e97dae0924")
     }
 
+    @Test("CPU% is clamped to online CPUs × 100 when Docker streaming stats jitter above capacity")
+    func cpuClamp() throws {
+        // Δcpu = 8,000,000 > Δsystem = 1,000,000 → raw ratio 8, which would
+        // report 8,000% on a 10-vCPU engine (the 1,111% class of artifact).
+        let json = """
+        {"id":"x",
+         "cpu_stats":{"cpu_usage":{"total_usage":9000000},"system_cpu_usage":1000000,"online_cpus":10},
+         "precpu_stats":{"cpu_usage":{"total_usage":1000000},"system_cpu_usage":0},
+         "memory_stats":{"usage":0,"limit":0,"stats":{}}}
+        """
+        let stats = try #require(DockerStatsParser.parse(Data(json.utf8)))
+        #expect(stats.cpuPercent == 1000.0)
+
+        // Sustained legitimate values below the ceiling are untouched:
+        // Δcpu = 200,000 of Δsystem = 1,000,000 across 10 vCPUs → 0.2 × 10 = 200%.
+        let busy = """
+        {"id":"x",
+         "cpu_stats":{"cpu_usage":{"total_usage":1200000},"system_cpu_usage":1000000,"online_cpus":10},
+         "precpu_stats":{"cpu_usage":{"total_usage":1000000},"system_cpu_usage":0},
+         "memory_stats":{"usage":0,"limit":0,"stats":{}}}
+        """
+        let twoCores = try #require(DockerStatsParser.parse(Data(busy.utf8)))
+        #expect(abs(twoCores.cpuPercent - 200.0) < 0.0001)
+    }
+
     @Test("Fallback cache fields and missing sections degrade safely")
     func fallbacks() throws {
         let cgroupV1 = """

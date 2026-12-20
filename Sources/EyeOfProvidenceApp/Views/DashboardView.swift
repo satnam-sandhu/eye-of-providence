@@ -181,7 +181,7 @@ private struct OverviewSection: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 Card {
-                    CulpritListView(culprits: model.culprits)
+                    CulpritListView(culprits: model.culprits, logicalCores: model.topology.logicalCores)
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
@@ -376,7 +376,7 @@ private struct CPUSection: View {
             }
 
             Card {
-                CulpritListView(culprits: model.culprits)
+                CulpritListView(culprits: model.culprits, logicalCores: model.topology.logicalCores)
             }
         }
     }

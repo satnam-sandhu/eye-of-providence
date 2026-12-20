@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.1.3)
+## Features (v0.1.4)
 
 ### Menu bar & popover
 
@@ -129,6 +129,13 @@ The build script ad-hoc signs the bundle (required for a menu bar item). On firs
 - The popover samples at 1 s while open and 5 s when only the menu bar is visible (Responsive: 0.5 s / 3 s). Sampling pauses while the display sleeps, and optionally in Low Power Mode.
 - **Open Dashboard** at the bottom of the popover opens the window; closing it leaves the menu bar agent running.
 - Verify notifications anytime with **Settings → Alerts → Send test alert**.
+
+### Reading the numbers
+
+- **CPU tile** (`CPU 38%`) is normalized **0–100% across all logical cores**, like Activity Monitor's overall CPU figure.
+- **Top Consumers, process rows, container rows, verdicts and alerts** use **100% = one fully busy core**, the same convention as Docker stats and Activity Monitor's per-process column. A 10-core M5 Air therefore tops out at **1,000%** — `clickhouse 616%` means ClickHouse is using about 6.2 of the 10 cores. Host groups and container children both show a **trailing 1-minute average**; hover the list for the unit reminder.
+- Docker's streaming stats occasionally jitter above the core count (e.g. 1,111% on a 10-core machine). The parser clamps the CPU ratio to the online vCPU count, so values can never exceed cores × 100%.
+- **Temperatures are °C** and measure **on-die silicon** (junction), not the aluminium chassis: 85–100 °C on the die under load is normal while macOS reports `thermalState` `fair`/`nominal` and the case feels only warm. The headline is the *typical* CPU die temperature (mean of the hotter half of the die sensors); the hottest single sensor, average, sensor count and source (SMC/HID) are in the tooltip and dashboard detail line. macOS `thermalState` is the primary throttling/heat signal.
 
 ## Privacy & footprint
 
