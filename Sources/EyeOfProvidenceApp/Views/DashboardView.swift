@@ -9,6 +9,7 @@ enum DashboardSection: String, CaseIterable, Identifiable {
     case disk
     case network
     case powerThermal
+    case processes
 
     var id: String { rawValue }
 
@@ -20,6 +21,7 @@ enum DashboardSection: String, CaseIterable, Identifiable {
         case .disk: return "Disk"
         case .network: return "Network"
         case .powerThermal: return "Power & Thermal"
+        case .processes: return "Processes"
         }
     }
 
@@ -31,6 +33,7 @@ enum DashboardSection: String, CaseIterable, Identifiable {
         case .disk: return "internaldrive"
         case .network: return "network"
         case .powerThermal: return "thermometer.medium"
+        case .processes: return "list.bullet.rectangle"
         }
     }
 }
@@ -156,7 +159,110 @@ struct DashboardDetail: View {
             NetworkSection(model: model, range: range, hoverDate: $hoverDate)
         case .powerThermal:
             PowerThermalSection(model: model, range: range, hoverDate: $hoverDate)
+        case .processes:
+            ProcessesSection(model: model)
         }
+    }
+}
+
+// MARK: - Processes explorer
+
+private struct ProcessesSection: View {
+    enum SortKey: String, CaseIterable, Identifiable {
+        case cpu = "CPU"
+        case memory = "Memory"
+        case disk = "Disk"
+        case name = "Name"
+        var id: String { rawValue }
+    }
+
+    @ObservedObject var model: MonitorModel
+    @State private var query = ""
+    @State private var sort: SortKey = .cpu
+
+    private var rows: [ProcessSample] {
+        let all = model.snapshot?.processes ?? []
+        let trimmed = query.trimmingCharacters(in: .whitespaces)
+        let filtered = trimmed.isEmpty ? all : all.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }
+        let sorted: [ProcessSample]
+        switch sort {
+        case .cpu: sorted = filtered.sorted { $0.cpuPercent > $1.cpuPercent }
+        case .memory: sorted = filtered.sorted { $0.residentBytes > $1.residentBytes }
+        case .disk: sorted = filtered.sorted { ($0.diskReadBytesPerSecond + $0.diskWriteBytesPerSecond) > ($1.diskReadBytesPerSecond + $1.diskWriteBytesPerSecond) }
+        case .name: sorted = filtered.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }
+        return Array(sorted.prefix(150))
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                TextField("Search processes…", text: $query)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 280)
+                Spacer()
+                Picker("Sort", selection: $sort) {
+                    ForEach(SortKey.allCases) { key in Text(key.rawValue).tag(key) }
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 300)
+            }
+            Card(title: "Processes · \(rows.count) shown · sampled every 5 s (1 s with popover open)") {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("NAME").frame(maxWidth: .infinity, alignment: .leading)
+                        Text("PID").frame(width: 56, alignment: .trailing)
+                        Text("CPU").frame(width: 62, alignment: .trailing)
+                        Text("MEMORY").frame(width: 80, alignment: .trailing)
+                        Text("DISK R/W").frame(width: 132, alignment: .trailing)
+                    }
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    Divider()
+                    if rows.isEmpty {
+                        Text(query.isEmpty ? "Waiting for process samples…" : "No processes match “\(query)”.")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 8)
+                    } else {
+                        ForEach(rows, id: \.pid) { process in
+                            HStack(spacing: 8) {
+                                Text(process.name)
+                                    .font(.system(size: 12))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text("\(process.pid)")
+                                    .frame(width: 56, alignment: .trailing)
+                                    .foregroundStyle(.tertiary)
+                                Text(Formatters.cpuPercent(process.cpuPercent))
+                                    .frame(width: 62, alignment: .trailing)
+                                    .foregroundStyle(process.cpuPercent >= 50 ? Theme.statusColor(.elevated) : .primary)
+                                Text(Formatters.megabytes(process.residentBytes))
+                                    .frame(width: 80, alignment: .trailing)
+                                Text("\(Self.rate(process.diskReadBytesPerSecond)) / \(Self.rate(process.diskWriteBytesPerSecond))")
+                                    .frame(width: 132, alignment: .trailing)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .font(.system(size: 12))
+                            .monospacedDigit()
+                            .frame(height: 20)
+                        }
+                    }
+                }
+            }
+            Text("CPU uses 100% = one fully busy core; memory is physical footprint (Activity Monitor style); disk R/W is current per-process throughput. Top 150 matching processes are shown.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private static func rate(_ bytesPerSecond: Double) -> String {
+        if bytesPerSecond >= 1_000_000 { return String(format: "%.1fM", bytesPerSecond / 1_000_000.0) }
+        if bytesPerSecond >= 1_000 { return String(format: "%.0fK", bytesPerSecond / 1_000.0) }
+        return "0"
     }
 }
 
