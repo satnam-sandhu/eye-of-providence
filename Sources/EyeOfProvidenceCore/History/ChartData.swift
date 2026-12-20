@@ -40,6 +40,8 @@ public enum HistoryMetric: Sendable {
     case thermalState        // 0 nominal … 3 critical
     case diskFreeGB          // decimal GB
     case dockerImageGB       // decimal GB
+    case diskReadMBs         // decimal MB/s
+    case diskWriteMBs        // decimal MB/s
     case netRxMBs            // decimal MB/s
     case netTxMBs            // decimal MB/s
     case batteryPercent      // %
@@ -84,6 +86,8 @@ extension HistoryStore {
         case .thermalState: return thermalState.chartValues(for: range, endingAt: now)
         case .diskFreeGB: return convert(diskAvailable) { $0 / Self.gb }
         case .dockerImageGB: return convert(dockerImageUsed) { $0 / Self.gb }
+        case .diskReadMBs: return convert(diskReadRate) { $0 / 1_000_000.0 }
+        case .diskWriteMBs: return convert(diskWriteRate) { $0 / 1_000_000.0 }
         case .netRxMBs: return convert(networkRxRate) { $0 / 1_000_000.0 }
         case .netTxMBs: return convert(networkTxRate) { $0 / 1_000_000.0 }
         case .batteryPercent: return batteryPercent.chartValues(for: range, endingAt: now)

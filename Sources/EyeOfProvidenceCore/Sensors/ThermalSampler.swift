@@ -32,11 +32,14 @@ public struct ThermalSample: Sendable, Codable, Equatable {
     /// Raw 5-level thermal pressure from `com.apple.system.thermalpressurelevel`, when readable.
     public let pressureLevel: Int?
     public let temperature: TemperatureReading?
+    /// Fan RPMs from SMC; empty on fanless Macs.
+    public let fanRPMs: [Int]
 
-    public init(state: ThermalStateLevel, pressureLevel: Int?, temperature: TemperatureReading?) {
+    public init(state: ThermalStateLevel, pressureLevel: Int?, temperature: TemperatureReading?, fanRPMs: [Int] = []) {
         self.state = state
         self.pressureLevel = pressureLevel
         self.temperature = temperature
+        self.fanRPMs = fanRPMs
     }
 }
 
@@ -46,13 +49,14 @@ public struct ThermalSample: Sendable, Codable, Equatable {
 public final class ThermalSampler {
     public init() {}
 
-    public func sample(temperature: TemperatureReading?) -> ThermalSample {
+    public func sample(temperature: TemperatureReading?, fanRPMs: [Int] = []) -> ThermalSample {
         let state = ThermalStateLevel(ProcessInfo.processInfo.thermalState)
         let raw = eop_thermal_pressure_read()
         return ThermalSample(
             state: state,
             pressureLevel: raw >= 0 ? Int(raw) : nil,
-            temperature: temperature
+            temperature: temperature,
+            fanRPMs: fanRPMs
         )
     }
 }

@@ -505,6 +505,48 @@ private struct MemorySection: View {
                     }
                 }
             }
+
+            if let docker = model.dockerMemorySummary {
+                DockerMemoryCard(
+                    summary: docker,
+                    vmFootprintBytes: model.memoryLeaders.first { $0.id == DockerProcessMatcher.groupID }?.memoryBytes
+                )
+            }
+        }
+    }
+}
+
+/// Docker VM memory insight: reserved limit vs what containers actually use.
+private struct DockerMemoryCard: View {
+    let summary: DockerMemorySummary
+    let vmFootprintBytes: UInt64?
+
+    var body: some View {
+        let underused = summary.limitBytes > 0 && summary.containersUsedBytes * 2 < summary.limitBytes
+        Card(title: "Docker VM · memory") {
+            VStack(alignment: .leading, spacing: 7) {
+                row("VM footprint on macOS", value: vmFootprintBytes.map { Formatters.megabytes($0) } ?? "—", emphasised: true)
+                row("Reserved VM memory limit", value: Formatters.memoryGB(summary.limitBytes))
+                row("Used by containers inside the VM", value: Formatters.memoryGB(summary.containersUsedBytes))
+                if underused {
+                    Text("Containers use less than half of the VM's reserved memory. Lowering Docker Desktop → Settings → Resources → Memory would return RAM to macOS and reduce compression/swap.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func row(_ title: String, value: String, emphasised: Bool = false) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.system(size: 12))
+                .foregroundStyle(emphasised ? .primary : .secondary)
+            Spacer(minLength: 8)
+            Text(value)
+                .font(.system(size: 12, weight: emphasised ? .semibold : .regular))
+                .monospacedDigit()
         }
     }
 }
@@ -560,6 +602,26 @@ private struct DiskSection: View {
                         unit: "GB",
                         points: makeSeriesPoints(model: model, metric: .dockerImageGB, range: range),
                         color: Color(nsColor: .systemOrange),
+                        selectedDate: $hoverDate,
+                        format: { String(format: "%.1f", $0) }
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Disk read throughput",
+                        unit: "MB/s",
+                        points: makeSeriesPoints(model: model, metric: .diskReadMBs, range: range),
+                        color: Color(nsColor: .systemTeal),
+                        selectedDate: $hoverDate,
+                        format: { String(format: "%.1f", $0) }
+                    )
+                }
+                Card {
+                    HistoryChart(
+                        title: "Disk write throughput",
+                        unit: "MB/s",
+                        points: makeSeriesPoints(model: model, metric: .diskWriteMBs, range: range),
+                        color: Color(nsColor: .systemPink),
                         selectedDate: $hoverDate,
                         format: { String(format: "%.1f", $0) }
                     )
@@ -748,6 +810,13 @@ private struct PowerThermalSection: View {
                     value: model.isLowPowerMode ? "On" : "Off",
                     detail: model.lowPowerPaused ? "sampling paused" : (model.lowPowerModePauseEnabled ? "sampling pauses when enabled" : "sampling continues")
                 )
+                if let fans = thermal?.fanRPMs, !fans.isEmpty {
+                    StatCard(
+                        title: "Fans",
+                        value: "\(fans.max() ?? 0) RPM",
+                        detail: fans.enumerated().map { "F\($0.offset) \($0.element)" }.joined(separator: " · ")
+                    )
+                }
             }
 
             LazyVGrid(columns: twoColumns, spacing: 14) {

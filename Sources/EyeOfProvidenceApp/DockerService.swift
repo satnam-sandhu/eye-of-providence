@@ -19,6 +19,9 @@ final class DockerService: ObservableObject {
     @Published private(set) var containers: [DockerContainerInfo] = []
     @Published private(set) var statsByContainerID: [String: DockerContainerStats] = [:]
     private(set) var socketPath: String?
+    /// Docker VM guest-memory limit from `GET /info` (refreshed at most every 60 s).
+    private(set) var vmMemoryLimitBytes: UInt64?
+    private var lastInfoRefresh: TimeInterval = -.infinity
 
     var onUpdate: (() -> Void)?
 
@@ -91,6 +94,13 @@ final class DockerService: ObservableObject {
         do {
             let list = try client.listContainers()
             containers = list
+            let now = ProcessInfo.processInfo.systemUptime
+            if vmMemoryLimitBytes == nil || now - lastInfoRefresh >= 60 {
+                if let total = try? client.memoryTotalBytes() {
+                    vmMemoryLimitBytes = total
+                    lastInfoRefresh = now
+                }
+            }
             let liveIDs = Set(list.map(\.id))
 
             for (id, stream) in streams where !liveIDs.contains(id) {
@@ -154,6 +164,13 @@ final class DockerService: ObservableObject {
         statsByContainerID = [:]
         cpuSamples = [:]
         onUpdate?()
+    }
+
+    /// VM memory limit vs in-VM container usage, when the engine answered `/info`.
+    func memorySummary() -> DockerMemorySummary? {
+        guard available, let limit = vmMemoryLimitBytes, limit > 0 else { return nil }
+        let used = containers.reduce(UInt64(0)) { $0 &+ (statsByContainerID[$1.id]?.memoryBytes ?? 0) }
+        return DockerMemorySummary(limitBytes: limit, containersUsedBytes: used)
     }
 
     /// Container rows for the Docker culprit group, sorted by CPU then memory.

@@ -204,6 +204,23 @@ struct VerdictBuilderTests {
             topMemoryCulprit: small
         )
         #expect(plain.text == "Sluggish risk: memory pressure warning · swap 4.5 GB")
+
+        // With a Docker VM summary, the memory verdict explains the reserved limit vs container usage.
+        let dockerHolder = Fixtures.culprit(id: DockerProcessMatcher.groupID, name: "Docker Desktop VM", cpu: 12, memoryGiB: 8.2)
+        let dockerSummary = DockerMemorySummary(
+            limitBytes: 8_319_438_848,
+            containersUsedBytes: UInt64(2.0 * 1_073_741_824)
+        )
+        let dockerVerdict = VerdictBuilder().make(
+            at: 0,
+            snapshot: snapshot,
+            statuses: Fixtures.statuses(memory: .elevated),
+            heatTierPercent: 20,
+            topCulprit: nil,
+            topMemoryCulprit: dockerHolder,
+            dockerMemory: dockerSummary
+        )
+        #expect(dockerVerdict.text == "Sluggish risk: memory pressure warning · swap 4.5 GB — Docker VM: 7.7 GB limit, containers use 2.0 GB")
     }
 
     @Test("Memory warning outranks a cool-die fair thermal state, but a hot die still leads")

@@ -147,4 +147,13 @@ public final class DockerClient {
         let data = try http.get("/containers/json")
         return try DockerResponseParser.parseContainerList(data)
     }
+
+    /// Total memory of the Docker engine/VM (`MemTotal` from `GET /info`),
+    /// i.e. the memory limit Docker Desktop is configured with.
+    public func memoryTotalBytes() throws -> UInt64? {
+        let data = try http.get("/info")
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        if let number = root["MemTotal"] as? NSNumber { return number.uint64Value }
+        return nil
+    }
 }

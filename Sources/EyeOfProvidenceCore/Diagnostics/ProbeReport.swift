@@ -97,6 +97,7 @@ public struct ProbeReport: Sendable, Codable {
             lines.append("  active source    \(sensors.activeSource ?? "none (thermalState only)")")
             lines.append("  CPU die sensors  \(sensors.cpuSensorCount)")
             lines.append("  GPU sensors      \(sensors.gpuSensorCount)")
+            lines.append("  cooling          \(sensors.isFanless ? "fanless (SMC FNum = 0) → fanless thermal profile" : "\(sensors.fanCount) fan(s) → fanned thermal profile")")
         }
 
         if let sample {
@@ -199,6 +200,16 @@ public struct ProbeReport: Sendable, Codable {
                         format: "  network          ↓ %.2f MB/s · ↑ %.2f MB/s (all non-loopback interfaces)",
                         network.receivedBytesPerSecond / 1_000_000.0,
                         network.sentBytesPerSecond / 1_000_000.0
+                    )
+                )
+            }
+
+            if let diskIO = sample.diskIO {
+                lines.append(
+                    String(
+                        format: "  disk I/O         read %.2f MB/s · write %.2f MB/s (block-storage drivers)",
+                        diskIO.readBytesPerSecond / 1_000_000.0,
+                        diskIO.writeBytesPerSecond / 1_000_000.0
                     )
                 )
             }

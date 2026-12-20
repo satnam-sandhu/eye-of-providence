@@ -24,6 +24,14 @@ public final class SamplerEngine {
     private let temperatureInterval: TimeInterval = 2.0
     private var lastTemperatureReading: TemperatureReading?
     private var lastTemperatureTime: TimeInterval = -.infinity
+    private let diskIOSampler = DiskIOSampler()
+
+    // Cooling: SMC fan count for fanless vs fanned threshold profiles, and
+    // optional fan RPMs (sampled with temperature; empty on fanless Macs).
+    private let fanReader: SMCFanReader?
+    public let fanCount: Int
+    public let isFanless: Bool
+    private var lastFanRPMs: [Int] = []
 
     public init(topology: ChipInfo = Topology.current()) {
         self.topology = topology
@@ -31,6 +39,11 @@ public final class SamplerEngine {
         self.memorySampler = MemorySampler(
             totalBytes: topology.memoryBytes > 0 ? topology.memoryBytes : nil
         )
+        let fans = SMCFanReader()
+        self.fanReader = fans
+        self.fanCount = fans?.fanCount ?? 0
+        // SMC unavailable or 0 fans → conservative fanless (laptop) profile.
+        self.isFanless = (fans?.fanCount ?? 0) == 0
         self.temperatureChain = TemperatureProviderChain()
 
         // Prime tick baselines so the first real snapshot already has a delta.
@@ -67,16 +80,18 @@ public final class SamplerEngine {
         let temperature: TemperatureReading?
         if now - lastTemperatureTime >= temperatureInterval {
             lastTemperatureReading = temperatureChain.read()
+            lastFanRPMs = fanReader?.readRPMs() ?? []
             lastTemperatureTime = now
             temperature = lastTemperatureReading
         } else {
             temperature = lastTemperatureReading
         }
         lap("temperature")
-        let thermal = thermalSampler.sample(temperature: temperature)
+        let thermal = thermalSampler.sample(temperature: temperature, fanRPMs: lastFanRPMs)
         let processes = includeProcesses ? processSampler.sample() : []
         lap("processes")
         let network = networkSampler.sample()
+        let diskIO = diskIOSampler.sample()
         let selfUsage = selfTracker.sample()
         if profiling {
             let detail = laps.map { String(format: "%@=%.2fms", $0.0, $0.1) }.joined(separator: " ")
@@ -93,7 +108,8 @@ public final class SamplerEngine {
             battery: battery,
             processes: processes,
             selfUsage: selfUsage,
-            network: network
+            network: network,
+            diskIO: diskIO
         )
         history.record(snapshot, at: now)
         return snapshot
@@ -119,7 +135,9 @@ public final class SamplerEngine {
             smcKeyCount: temperatureChain.smcKeyCount,
             activeSource: reading?.source,
             cpuSensorCount: sensors.filter { $0.category.isCPU }.count,
-            gpuSensorCount: sensors.filter { $0.category == .gpu }.count
+            gpuSensorCount: sensors.filter { $0.category == .gpu }.count,
+            fanCount: fanCount,
+            isFanless: isFanless
         )
     }
 }

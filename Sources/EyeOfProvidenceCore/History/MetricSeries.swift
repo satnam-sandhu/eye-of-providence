@@ -138,6 +138,8 @@ public final class HistoryStore {
     public var thermalState = MetricSeries()
     public var diskAvailable = MetricSeries()
     public var dockerImageUsed = MetricSeries()
+    public var diskReadRate = MetricSeries()
+    public var diskWriteRate = MetricSeries()
     public var networkRxRate = MetricSeries()
     public var networkTxRate = MetricSeries()
     public var batteryPercent = MetricSeries()
@@ -167,6 +169,10 @@ public final class HistoryStore {
         if let network = snapshot.network {
             networkRxRate.record(network.receivedBytesPerSecond, at: time)
             networkTxRate.record(network.sentBytesPerSecond, at: time)
+        }
+        if let diskIO = snapshot.diskIO {
+            diskReadRate.record(diskIO.readBytesPerSecond, at: time)
+            diskWriteRate.record(diskIO.writeBytesPerSecond, at: time)
         }
         if snapshot.battery.isPresent, let percent = snapshot.battery.percent {
             batteryPercent.record(percent, at: time)

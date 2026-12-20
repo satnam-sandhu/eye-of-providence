@@ -26,7 +26,8 @@ public final class VerdictBuilder {
         heatTierPercent: Double,
         topCulprit: RankedCulprit?,
         isFanless: Bool = true,
-        topMemoryCulprit: RankedCulprit? = nil
+        topMemoryCulprit: RankedCulprit? = nil,
+        dockerMemory: DockerMemorySummary? = nil
     ) -> Verdict {
         // Only a culprit at or above 2% sustained CPU is worth naming.
         let culprit = topCulprit.flatMap { $0.cpuPercent >= 2.0 ? $0 : nil }
@@ -95,7 +96,7 @@ public final class VerdictBuilder {
         // 3. Memory critical
         if statuses.memory.level == .high {
             return Verdict(
-                text: memoryText(prefix: "Sluggish risk: memory pressure critical", memory: memory, holder: topMemoryCulprit),
+                text: memoryText(prefix: "Sluggish risk: memory pressure critical", memory: memory, holder: topMemoryCulprit, dockerMemory: dockerMemory),
                 level: .high
             )
         }
@@ -114,7 +115,7 @@ public final class VerdictBuilder {
         // 5. Memory warning (outranks a cool-die `fair` thermal state)
         if statuses.memory.level == .elevated {
             return Verdict(
-                text: memoryText(prefix: "Sluggish risk: memory pressure warning", memory: memory, holder: topMemoryCulprit),
+                text: memoryText(prefix: "Sluggish risk: memory pressure warning", memory: memory, holder: topMemoryCulprit, dockerMemory: dockerMemory),
                 level: .elevated
             )
         }
@@ -150,10 +151,23 @@ public final class VerdictBuilder {
         return Verdict(text: "All good", level: .normal)
     }
 
-    private func memoryText(prefix: String, memory: MemorySample, holder: RankedCulprit?) -> String {
+    private func memoryText(
+        prefix: String,
+        memory: MemorySample,
+        holder: RankedCulprit?,
+        dockerMemory: DockerMemorySummary?
+    ) -> String {
         var text = prefix
         if memory.swapUsedBytes > 0 {
             text += " · swap \(Formatters.memoryGB(memory.swapUsedBytes))"
+        }
+        // Docker VM is the biggest holder: explain its reserved limit vs what
+        // the containers actually use.
+        if let dockerMemory, dockerMemory.limitBytes > 0,
+           let holder, holder.id == DockerProcessMatcher.groupID,
+           holder.memoryBytes >= 512 * 1_048_576 {
+            text += " — Docker VM: \(Formatters.memoryGB(dockerMemory.limitBytes)) limit, containers use \(Formatters.memoryGB(dockerMemory.containersUsedBytes))"
+            return text
         }
         // Name the biggest memory holder when it is meaningful (≥ 512 MB).
         if let holder, holder.memoryBytes >= 512 * 1_048_576 {

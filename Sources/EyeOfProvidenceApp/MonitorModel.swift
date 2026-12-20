@@ -80,6 +80,8 @@ final class MonitorModel: ObservableObject {
     @Published private(set) var dockerContainerCount = 0
     /// Top memory holders grouped by app, ranked by physical footprint.
     @Published private(set) var memoryLeaders: [RankedCulprit] = []
+    /// Docker VM reserved memory limit vs in-VM container usage.
+    @Published private(set) var dockerMemorySummary: DockerMemorySummary?
 
     @Published var menuBarDisplay: MenuBarDisplay {
         didSet {
@@ -380,7 +382,8 @@ final class MonitorModel: ObservableObject {
         let newStatuses = statusEngine.step(
             at: now,
             snapshot: snap,
-            heatTierAverage1m: heatAverage
+            heatTierAverage1m: heatAverage,
+            isFanless: engine.isFanless
         )
 
         if includeProcesses {
@@ -409,7 +412,9 @@ final class MonitorModel: ObservableObject {
             statuses: newStatuses,
             heatTierPercent: heatAverage ?? snap.cpu?.heatTierPercent ?? 0,
             topCulprit: lastTopCulprit,
-            topMemoryCulprit: memoryLeaders.first
+            isFanless: engine.isFanless,
+            topMemoryCulprit: memoryLeaders.first,
+            dockerMemory: dockerMemorySummary
         )
 
         // Alerts: evaluated on every tick (also while the popover is closed).
@@ -418,7 +423,7 @@ final class MonitorModel: ObservableObject {
             snapshot: snap,
             topCulprit: lastTopCulprit,
             heatTierCapacityPercent: engine.topology.heatTierCapacityPercent,
-            isFanless: true,
+            isFanless: engine.isFanless,
             muted: alertsMuted,
             topMemoryCulprit: memoryLeaders.first
         ) {
@@ -561,6 +566,7 @@ final class MonitorModel: ObservableObject {
         dockerEngineLabel = docker.engineLabel
         dockerSocketPath = docker.socketPath
         dockerContainerCount = docker.containers.count
+        dockerMemorySummary = docker.memorySummary()
     }
 
     // MARK: - Menu bar

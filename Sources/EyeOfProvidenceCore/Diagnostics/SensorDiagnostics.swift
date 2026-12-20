@@ -7,19 +7,26 @@ public struct SensorDiagnostics: Sendable, Codable, Equatable {
     public let activeSource: String?
     public let cpuSensorCount: Int
     public let gpuSensorCount: Int
+    /// SMC `FNum` (0 on fanless Macs). Missing SMC is treated as fanless.
+    public let fanCount: Int
+    public let isFanless: Bool
 
     public init(
         availableSources: [String],
         smcKeyCount: Int,
         activeSource: String?,
         cpuSensorCount: Int,
-        gpuSensorCount: Int
+        gpuSensorCount: Int,
+        fanCount: Int = 0,
+        isFanless: Bool = true
     ) {
         self.availableSources = availableSources
         self.smcKeyCount = smcKeyCount
         self.activeSource = activeSource
         self.cpuSensorCount = cpuSensorCount
         self.gpuSensorCount = gpuSensorCount
+        self.fanCount = fanCount
+        self.isFanless = isFanless
     }
 }
 
@@ -36,6 +43,7 @@ public struct SampleReport: Sendable, Codable {
     public let topMemory: [ProcessSample]
     public let selfUsage: SelfUsage?
     public let network: NetworkSample?
+    public let diskIO: DiskIOSample?
 
     /// `excludingPID` drops one process (e.g. the app itself) from the top
     /// lists so diagnostics copied from the app don't list the app as a culprit.
@@ -61,6 +69,7 @@ public struct SampleReport: Sendable, Codable {
         self.topMemory = Array(rankedMemory)
         self.selfUsage = snapshot.selfUsage
         self.network = snapshot.network
+        self.diskIO = snapshot.diskIO
     }
 }
 

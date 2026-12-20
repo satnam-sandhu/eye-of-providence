@@ -61,6 +61,18 @@ public struct DockerContainerStats: Sendable, Codable, Equatable {
     }
 }
 
+/// Engine-side memory insight: how much RAM the Docker VM reserves (guest
+/// memory limit from `GET /info`) versus what its containers actually use.
+public struct DockerMemorySummary: Sendable, Equatable {
+    public let limitBytes: UInt64
+    public let containersUsedBytes: UInt64
+
+    public init(limitBytes: UInt64, containersUsedBytes: UInt64) {
+        self.limitBytes = limitBytes
+        self.containersUsedBytes = containersUsedBytes
+    }
+}
+
 /// Top-consumer child row for a container inside the Docker VM group.
 public struct CulpritChild: Sendable, Equatable, Identifiable {
     public let id: String
