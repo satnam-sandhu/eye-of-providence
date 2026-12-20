@@ -258,6 +258,10 @@ private struct ProcessesSection: View {
                         Text("NAME").frame(maxWidth: .infinity, alignment: .leading)
                         Text(groupByApp ? "PROCS" : "PID").frame(width: 56, alignment: .trailing)
                         Text("CPU").frame(width: 62, alignment: .trailing)
+                        if !groupByApp {
+                            Text("AVG 1M").frame(width: 58, alignment: .trailing)
+                            Text("AVG 5M").frame(width: 58, alignment: .trailing)
+                        }
                         Text("MEMORY").frame(width: 80, alignment: .trailing)
                         Text("DISK R/W").frame(width: 132, alignment: .trailing)
                     }
@@ -317,6 +321,13 @@ private struct ProcessesSection: View {
                                 Text(Formatters.cpuPercent(process.cpuPercent))
                                     .frame(width: 62, alignment: .trailing)
                                     .foregroundStyle(process.cpuPercent >= 50 ? Theme.statusColor(.elevated) : .primary)
+                                let average = model.processAverages[process.pid]
+                                Text(average.map { Formatters.cpuPercent($0.oneMinute) } ?? "—")
+                                    .frame(width: 58, alignment: .trailing)
+                                    .foregroundStyle(.secondary)
+                                Text(average.map { Formatters.cpuPercent($0.fiveMinute) } ?? "—")
+                                    .frame(width: 58, alignment: .trailing)
+                                    .foregroundStyle(.secondary)
                                 Text(Formatters.megabytes(process.residentBytes))
                                     .frame(width: 80, alignment: .trailing)
                                 Text("\(Self.rate(process.diskReadBytesPerSecond)) / \(Self.rate(process.diskWriteBytesPerSecond))")
@@ -330,7 +341,7 @@ private struct ProcessesSection: View {
                     }
                 }
             }
-            Text("CPU uses 100% = one fully busy core; memory is physical footprint (Activity Monitor style); disk R/W is current per-process throughput. Top 150 matching processes are shown.")
+            Text("CPU uses 100% = one fully busy core; AVG 1M / AVG 5M are rolling averages of that process's CPU over the last 1 / 5 minutes (shown in process mode; collected while the app runs); memory is physical footprint (Activity Monitor style); disk R/W is current per-process throughput. Top 150 matching processes are shown.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)

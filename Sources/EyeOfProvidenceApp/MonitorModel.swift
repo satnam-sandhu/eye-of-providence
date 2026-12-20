@@ -105,6 +105,13 @@ final class MonitorModel: ObservableObject {
     @Published private(set) var diskWriters: [ProcessSample] = []
     /// Last resolved process identities (used by the process explorer's group-by-app mode).
     @Published private(set) var processIdentities: [Int32: ProcessIdentity] = [:]
+    /// Rolling per-process CPU averages for the process explorer.
+    struct ProcessAverage: Equatable {
+        let oneMinute: Double
+        let fiveMinute: Double
+    }
+    @Published private(set) var processAverages: [Int32: ProcessAverage] = [:]
+    private var processCPUSamples: [Int32: (name: String, samples: [(time: TimeInterval, cpu: Double)])] = [:]
 
     @Published var menuBarDisplay: MenuBarDisplay {
         didSet {
@@ -482,6 +489,26 @@ final class MonitorModel: ObservableObject {
             }
             let resolverNs = MonotonicClock.nowNs() - resolverStart
             processIdentities = identities
+            // Rolling CPU samples per pid (last 5 minutes) → 1 m / 5 m averages.
+            var nextSamples: [Int32: (name: String, samples: [(time: TimeInterval, cpu: Double)])] = [:]
+            nextSamples.reserveCapacity(observed.count)
+            var averages: [Int32: ProcessAverage] = [:]
+            for process in observed {
+                var entry: (name: String, samples: [(time: TimeInterval, cpu: Double)]) =
+                    processCPUSamples[process.pid].flatMap { $0.name == process.name ? $0 : nil }
+                    ?? (name: process.name, samples: [])
+                entry.samples.append((now, process.cpuPercent))
+                while let first = entry.samples.first, first.time < now - 300 { entry.samples.removeFirst() }
+                nextSamples[process.pid] = entry
+                let recent1 = entry.samples.filter { $0.time >= now - 60 }
+                let avg1 = recent1.isEmpty ? 0 : recent1.reduce(0.0) { $0 + $1.cpu } / Double(recent1.count)
+                let avg5 = entry.samples.isEmpty ? 0 : entry.samples.reduce(0.0) { $0 + $1.cpu } / Double(entry.samples.count)
+                if avg1 >= 0.1 || avg5 >= 0.1 {
+                    averages[process.pid] = ProcessAverage(oneMinute: avg1, fiveMinute: avg5)
+                }
+            }
+            processCPUSamples = nextSamples
+            processAverages = averages
             let trackerStart = MonotonicClock.nowNs()
             lastRanked = tracker.update(at: now, processes: observed, identities: identities)
             let trackerNs = MonotonicClock.nowNs() - trackerStart
