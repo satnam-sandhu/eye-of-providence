@@ -30,6 +30,8 @@ public struct MetricsSnapshot: Sendable, Codable {
     public let network: NetworkSample?
     /// Host disk throughput (nil on the very first sample).
     public let diskIO: DiskIOSample?
+    /// GPU utilization and memory (nil when no accelerator entry is present).
+    public let gpu: GPUSample?
 
     public init(
         timestamp: Date,
@@ -42,7 +44,8 @@ public struct MetricsSnapshot: Sendable, Codable {
         processes: [ProcessSample],
         selfUsage: SelfUsage?,
         network: NetworkSample? = nil,
-        diskIO: DiskIOSample? = nil
+        diskIO: DiskIOSample? = nil,
+        gpu: GPUSample? = nil
     ) {
         self.timestamp = timestamp
         self.uptime = uptime
@@ -55,6 +58,7 @@ public struct MetricsSnapshot: Sendable, Codable {
         self.selfUsage = selfUsage
         self.network = network
         self.diskIO = diskIO
+        self.gpu = gpu
     }
 
     public func topByCPU(_ limit: Int) -> [ProcessSample] {

@@ -861,6 +861,13 @@ private struct PowerThermalSection: View {
                         detail: fans.enumerated().map { "F\($0.offset) \($0.element)" }.joined(separator: " · ")
                     )
                 }
+                if let gpu = snapshot?.gpu, let utilization = gpu.utilizationPercent {
+                    StatCard(
+                        title: "GPU",
+                        value: String(format: "%.0f%%", utilization),
+                        detail: gpuDetail(gpu)
+                    )
+                }
             }
 
             LazyVGrid(columns: twoColumns, spacing: 14) {
@@ -947,6 +954,13 @@ private struct PowerThermalSection: View {
             }
         }
     }
+}
+
+private func gpuDetail(_ gpu: GPUSample) -> String {
+    var parts: [String] = []
+    if let inUse = gpu.inUseMemoryBytes { parts.append("in use \(Formatters.megabytes(inUse))") }
+    if let allocated = gpu.allocatedMemoryBytes { parts.append("allocated \(Formatters.diskGB(allocated))") }
+    return parts.isEmpty ? "IOAccelerator device utilization" : parts.joined(separator: " · ")
 }
 
 // MARK: - Shared grid definitions

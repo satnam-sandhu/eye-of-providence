@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.2.1)
+## Features (v0.2.2)
 
 ### Menu bar & popover
 
@@ -73,7 +73,7 @@ Eye of Providence does:
 - **Memory** — pressure / used / compressed / swap cards; charts for memory used, swap, compressed and pressure state; **Memory leaders** grouped by app and ranked by physical footprint (Docker's VM shows its reserved guest RAM, e.g. ~8.4 GB, not its much smaller RSS). Memory-pressure verdicts and alerts name the biggest holder — and when it is Docker, explain the reservation: `Sluggish risk: memory pressure warning · swap 4.5 GB — Docker VM: 7.7 GB limit, containers use 2.0 GB`. A **Docker VM · memory** card compares the VM's host footprint, its configured memory limit (`GET /info` → `MemTotal`) and what the containers actually use in-VM, with a hint to lower Docker Desktop's memory limit when containers use under half of it.
 - **Disk** — capacity bar, available / strict-free / Docker-image cards, free-space and Docker-image charts, **host disk read/write throughput** charts (MB/s from `IOBlockStorageDriver` statistics), and **Top disk writers** with each process's current read/write rate from `proc_pid_rusage` deltas.
 - **Network** — host download/upload from 64-bit interface counters, rate charts, cumulative per-container network I/O from the Docker stats stream.
-- **Power & Thermal** — thermal state (`thermalState`, the primary heat signal), typical CPU die temperature (hotter-half mean; hottest single sensor, sensor count and source in the detail line), battery, charging watts, adapter watts, Low Power Mode, **fan RPM** (shown only on fanned Macs), die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list. The fanless vs fanned thermal profile is chosen automatically from the SMC fan count (`FNum`); a missing SMC key falls back to the conservative fanless profile.
+- **Power & Thermal** — thermal state (`thermalState`, the primary heat signal), typical CPU die temperature (hotter-half mean; hottest single sensor, sensor count and source in the detail line), battery, charging watts, adapter watts, Low Power Mode, **fan RPM** (shown only on fanned Macs), **GPU utilization and memory** (IOAccelerator statistics: `Device Utilization %`, in-use and allocated system memory), die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list. The fanless vs fanned thermal profile is chosen automatically from the SMC fan count (`FNum`); a missing SMC key falls back to the conservative fanless profile.
 
 ### Settings
 
@@ -117,7 +117,7 @@ scripts/build_app.sh        # → dist/Eye of Providence.app (ad-hoc signed)
 open "dist/Eye of Providence.app"
 ```
 
-The build script ad-hoc signs the bundle (required for a menu bar item). On first launch macOS asks for notification permission — allow it for system alerts; if you decline, alerts still appear as an in-app banner and turn the menu bar dot amber.
+The build script ad-hoc signs the bundle (required for a menu bar item). On first launch a one-time welcome dialog explains the menu bar dot, popover, notification prompt/fallback, and the right-click menu. macOS then asks for notification permission — allow it for system alerts; if you decline, alerts still appear as an in-app banner and turn the menu bar dot amber.
 
 > The release zip is ad-hoc signed, not notarized. The install script clears the quarantine flag for you; if you download the zip manually, right-click → **Open** the first time (or run `xattr -dr com.apple.quarantine "/Applications/Eye of Providence.app"`).
 
@@ -264,10 +264,11 @@ Development hooks (environment variables when launching the app binary):
 - [x] **Fanless detection & fan RPM** — SMC `FNum` picks the fanless/fanned thermal thresholds automatically; fan RPM card appears only on fanned Macs.
 - [x] **Docker VM memory insight** — configured VM memory limit (`GET /info`) vs in-VM container usage, surfaced in the Memory section and memory verdicts.
 - [ ] **Threshold calibration** — collect real die-temperature traces across chips and make the thermal thresholds adaptive to fanless vs fanned profiles; expose an advanced override.
-- [ ] **GPU** — utilization, temperature and (where available) power via `IOAccelerator` / IOReport fallbacks; add GPU to heat contributors.
+- [x] **GPU utilization & memory** — `Device Utilization %`, in-use and allocated memory from IOAccelerator; `eye-probe` prints them and Power & Thermal shows a GPU card.
+- [ ] **GPU temperature & power** — SMC `Tg*`/IOHID GPU sensors when readable, per-rail power via AppleCLPC fallback; add GPU to heat contributors.
 - [ ] **Per-rail power where the OS allows it** — CPU/GPU/ANE watts via SMC / AppleCLPC with the same provider-chain discipline; never fabricate numbers when macOS blocks counters.
 - [ ] **Popover memory footprint < 60 MB** — trim the interactive footprint by simplifying off-screen views and avoiding eager framework loading; add a regression budget check.
-- [ ] **Onboarding** — first-run explainer for notification permission + fallback behavior, and a menu-bar item visibility hint.
+- [x] **Onboarding** — one-time first-run welcome dialog explaining the menu bar readout, popover, notification permission + fallback banner, and right-click menu.
 - [x] **Dashboard deep-links** — clicking a popover tile (CPU, Memory, Thermal, Disk) opens the dashboard on that section.
 - [ ] **Menu bar sparkline** option (mini 30 s trend in the status item).
 

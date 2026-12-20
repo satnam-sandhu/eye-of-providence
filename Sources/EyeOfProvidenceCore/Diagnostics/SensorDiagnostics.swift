@@ -44,6 +44,7 @@ public struct SampleReport: Sendable, Codable {
     public let selfUsage: SelfUsage?
     public let network: NetworkSample?
     public let diskIO: DiskIOSample?
+    public let gpu: GPUSample?
 
     /// `excludingPID` drops one process (e.g. the app itself) from the top
     /// lists so diagnostics copied from the app don't list the app as a culprit.
@@ -70,6 +71,7 @@ public struct SampleReport: Sendable, Codable {
         self.selfUsage = snapshot.selfUsage
         self.network = snapshot.network
         self.diskIO = snapshot.diskIO
+        self.gpu = snapshot.gpu
     }
 }
 

@@ -25,6 +25,8 @@ public final class SamplerEngine {
     private var lastTemperatureReading: TemperatureReading?
     private var lastTemperatureTime: TimeInterval = -.infinity
     private let diskIOSampler = DiskIOSampler()
+    private let gpuSampler = GPUSampler()
+    private var lastGPUReading: GPUSample?
 
     // Cooling: SMC fan count for fanless vs fanned threshold profiles, and
     // optional fan RPMs (sampled with temperature; empty on fanless Macs).
@@ -81,6 +83,7 @@ public final class SamplerEngine {
         if now - lastTemperatureTime >= temperatureInterval {
             lastTemperatureReading = temperatureChain.read()
             lastFanRPMs = fanReader?.readRPMs() ?? []
+            lastGPUReading = gpuSampler.sample()
             lastTemperatureTime = now
             temperature = lastTemperatureReading
         } else {
@@ -109,7 +112,8 @@ public final class SamplerEngine {
             processes: processes,
             selfUsage: selfUsage,
             network: network,
-            diskIO: diskIO
+            diskIO: diskIO,
+            gpu: lastGPUReading
         )
         history.record(snapshot, at: now)
         return snapshot

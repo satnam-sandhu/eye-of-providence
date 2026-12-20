@@ -54,6 +54,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         // Development hook: `EOP_AUTO_OPEN_POPOVER=1` opens the popover shortly
         // after launch so screenshots and smoke tests do not need a click.
         let environment = ProcessInfo.processInfo.environment
+        let isDevHook = environment["EOP_RENDER_POPOVER"] != nil
+            || environment["EOP_RENDER_DASHBOARD"] != nil
+            || environment["EOP_AUTO_OPEN_POPOVER"] == "1"
+            || environment["EOP_AUTO_OPEN_DASHBOARD"] == "1"
+        if !isDevHook, Bundle.main.bundleIdentifier != nil, !UserDefaults.standard.bool(forKey: "didCompleteOnboarding") {
+            UserDefaults.standard.set(true, forKey: "didCompleteOnboarding")
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(900))
+                self?.showOnboarding()
+            }
+        }
         if environment["EOP_AUTO_OPEN_POPOVER"] == "1" {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(3))
@@ -367,6 +378,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSW
         }
         NSApp.activate()
         settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    // MARK: - First-run onboarding
+
+    /// Shown once on first launch of the app bundle: explains the menu bar
+    /// readout, popover, notification prompt/fallback, and quit/pause menu.
+    private func showOnboarding() {
+        let alert = NSAlert()
+        alert.messageText = "Welcome to Eye of Providence"
+        alert.informativeText = """
+        • The ● in the menu bar is the live readout. Grey = calm, orange = elevated, red = high.
+        • Click it for the popover: verdict, CPU / Memory / Thermal / Disk tiles, Top Consumers (Docker containers nested under the VM) and battery.
+        • macOS will ask for notification permission. Allow it for system alerts; if you decline, alerts appear as an in-app banner and turn the dot amber.
+        • Right-click the menu bar item to pause sampling or alerts, open Settings, or quit. Click any popover tile to open the Dashboard on that section.
+
+        Settings → About shows this app's own CPU and memory against its budget.
+        """
+        alert.addButton(withTitle: "Got it")
+        NSApp.activate()
+        alert.runModal()
     }
 
     // MARK: - Window teardown

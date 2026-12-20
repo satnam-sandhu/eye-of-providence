@@ -214,6 +214,13 @@ public struct ProbeReport: Sendable, Codable {
                 )
             }
 
+            if let gpu = sample.gpu, let utilization = gpu.utilizationPercent {
+                var text = String(format: "  gpu              %.0f%% utilization", utilization)
+                if let inUse = gpu.inUseMemoryBytes { text += String(format: " · in use %.0f MB", Double(inUse) / 1_048_576.0) }
+                if let allocated = gpu.allocatedMemoryBytes { text += String(format: " · allocated %.1f GB", Double(allocated) / 1_000_000_000.0) }
+                lines.append(text)
+            }
+
             if let selfUsage = sample.selfUsage {
                 lines.append(
                     String(
