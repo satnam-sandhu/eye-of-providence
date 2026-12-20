@@ -52,6 +52,21 @@ public struct TemperatureReading: Sendable, Codable, Equatable {
         self.gpuHottestC = gpuHottestC
         self.sensors = sensors
     }
+
+    /// The headline "CPU die" temperature: mean of the hotter half of the CPU
+    /// die sensors. A single hotspot diode runs a few degrees hotter than the
+    /// rest, so the raw maximum is kept as detail rather than the headline.
+    /// Falls back to `hottestDieC` when per-sensor readings are unavailable
+    /// (e.g. sampled fixtures).
+    public var typicalDieC: Double? {
+        let values = sensors
+            .filter { $0.category.isCPU }
+            .map(\.celsius)
+            .sorted(by: >)
+        guard !values.isEmpty else { return hottestDieC }
+        let hotterHalf = values.prefix((values.count + 1) / 2)
+        return hotterHalf.reduce(0, +) / Double(hotterHalf.count)
+    }
 }
 
 /// Thin Swift wrapper over the C private-sensor shim.

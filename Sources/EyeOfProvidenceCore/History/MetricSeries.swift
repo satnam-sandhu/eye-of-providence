@@ -154,8 +154,10 @@ public final class HistoryStore {
         memoryCompressed.record(Double(snapshot.memory.compressedBytes), at: time)
         memoryPressure.record(Double(Self.pressureValue(snapshot.memory.pressure)), at: time)
         swapUsed.record(Double(snapshot.memory.swapUsedBytes), at: time)
-        if let hottest = snapshot.thermal.temperature?.hottestDieC {
-            hottestDie.record(hottest, at: time)
+        // Series name kept for compatibility; values are the typical CPU die
+        // temperature (hotter-half mean), matching what the UI headlines.
+        if let die = snapshot.thermal.temperature?.typicalDieC {
+            hottestDie.record(die, at: time)
         }
         thermalState.record(Double(Self.thermalValue(snapshot.thermal.state)), at: time)
         diskAvailable.record(Double(snapshot.disk.availableBytes), at: time)

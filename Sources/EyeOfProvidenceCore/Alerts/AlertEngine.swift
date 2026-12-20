@@ -132,9 +132,12 @@ public struct AlertTimings: Sendable, Equatable {
     public var eventRetention: TimeInterval = 86_400
 
     public var cpuCulpritCapacityFraction: Double = 0.85
-    public var thermalHighDieFanless: Double = 95
-    public var thermalHighDieFanned: Double = 100
-    public var warmDieFanless: Double = 80
+    // Die thresholds apply to the typical CPU die temperature (hotter-half
+    // mean of the die sensors). macOS thermalState serious/critical remains
+    // the primary high signal.
+    public var thermalHighDieFanless: Double = 100
+    public var thermalHighDieFanned: Double = 104
+    public var warmDieFanless: Double = 82
     public var warmDieFanned: Double = 90
     public var diskLowFreeBytes: UInt64 = 10_000_000_000
     public var diskLowFreeFraction: Double = 0.10
@@ -302,7 +305,7 @@ public final class AlertEngine {
 
         // 1. Thermal high
         let thermalStateHigh = snapshot.thermal.state == .serious || snapshot.thermal.state == .critical
-        let die = snapshot.thermal.temperature?.hottestDieC
+        let die = snapshot.thermal.temperature?.typicalDieC
         let dieThreshold = isFanless ? t.thermalHighDieFanless : t.thermalHighDieFanned
         let thermalMet = thermalStateHigh || (die.map { $0 >= dieThreshold } ?? false)
         result.append(
@@ -411,8 +414,8 @@ public final class AlertEngine {
 
     private func thermalBody(snapshot: MetricsSnapshot, topCulprit: RankedCulprit?, isFanless: Bool) -> String {
         var text = "Thermal state \(snapshot.thermal.state.displayName.lowercased())"
-        if let die = snapshot.thermal.temperature?.hottestDieC {
-            text += String(format: ", hottest sensor %.0f°C", die)
+        if let die = snapshot.thermal.temperature?.typicalDieC {
+            text += String(format: ", CPU die %.0f°C", die)
         }
         text += " for \(Formatters.durationShort(timings.thermalDwell))."
         if let culprit = topCulprit, culprit.cpuPercent >= 2 {
@@ -455,8 +458,8 @@ public final class AlertEngine {
 
     private func chargingWarmBody(snapshot: MetricsSnapshot, isFanless: Bool) -> String {
         var text = "Battery is charging and the Mac has stayed warm"
-        if let die = snapshot.thermal.temperature?.hottestDieC {
-            text += String(format: " (hottest sensor %.0f°C)", die)
+        if let die = snapshot.thermal.temperature?.typicalDieC {
+            text += String(format: " (CPU die %.0f°C)", die)
         }
         text += " for \(Formatters.durationShort(timings.chargingWarmDwell)). Unplugging can reduce heat."
         return text

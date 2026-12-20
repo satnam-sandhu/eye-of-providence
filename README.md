@@ -32,7 +32,7 @@ Eye of Providence does:
 - **Dashboard window**: six sections — Overview, CPU, Memory, Disk, Network, Power & Thermal — with `5m · 1h · 6h · 24h` range charts and a shared hover crosshair.
 - **Alerts**: sustained-state notifications only, with dwell, cooldowns and a global rate limit. If system notifications are unavailable, alerts fall back to an in-app banner + amber menu-bar dot.
 
-## Features (v0.1.2)
+## Features (v0.1.3)
 
 ### Menu bar & popover
 
@@ -40,7 +40,7 @@ Eye of Providence does:
 - 2×2 tiles with state dot + word (never colour-only):
   - **CPU** — total % (Activity Monitor normalized) + 1 m / 5 m averages; colour driven by sustained **heat-tier** saturation.
   - **Memory** — OS pressure word (`Normal / Warning / Critical`), used of total, swap when present.
-  - **Thermal** — hottest CPU die sensor in °C + `thermalState` word + heat-tier load; gracefully shows `—` when no sensor answers.
+  - **Thermal** — typical CPU die temperature in °C (mean of the hotter half of the CPU die sensors; the hottest single sensor, overall average, sensor count and source are in the tooltip) + `thermalState` word + heat-tier load; gracefully shows `—` when no sensor answers. This is **on-die silicon temperature**, not chassis surface temperature — 85–100 °C on the die under load is normal on Apple Silicon while the aluminium case is much cooler.
   - **Disk** — Finder-style free space, total, and Docker's virtual disk image size (allocated bytes, not the sparse apparent size).
 - **Top Consumers** ranked by 1-minute average CPU, grouped by app (helpers fold in, real app icons) with engine processes folded into a single **Docker Desktop VM** row. Containers (compose service names) are nested inside, expanded automatically when Docker is the top consumer, capped at 3 visible + `+N`. Quiet state (< 2% everywhere) collapses to one calm line.
 - Right-click menu: Pause sampling, Pause alerts for 1 hour, Settings…, Quit.
@@ -57,10 +57,10 @@ Eye of Providence does:
 | Rule | Fires when | Dwell | Cooldown | Default |
 |---|---|---|---|---|
 | CPU culprit | A group uses ≥ 85% of heat-tier core capacity | 5 min | 30 min, re-arms after clearing for 10 min | On |
-| Thermal high | `thermalState` serious/critical or hottest die ≥ 95 °C (100 °C fanned) | 2 min | 30 min | On |
+| Thermal high | `thermalState` serious/critical or typical CPU die ≥ 100 °C (104 °C fanned) | 2 min | 30 min | On |
 | Memory pressure | OS pressure `warning`, or `critical` immediately | 2 min / 0 | 30 min | On |
 | Disk low | < 10 GB or < 10 % free | 10 min | once per 24 h while still low | On |
-| Charging + warm | Charging and thermal ≥ fair or die ≥ 80 °C | 10 min | 60 min | Off |
+| Charging + warm | Charging and thermal ≥ fair or typical CPU die ≥ 82 °C (90 °C fanned) | 10 min | 60 min | Off |
 
 - At most **one notification every 15 minutes** across all rules; highest severity first.
 - Events are kept in memory for 24 h and shown in the popover fallback banner, Settings → Alerts, and the dashboard Overview.
@@ -73,7 +73,7 @@ Eye of Providence does:
 - **Memory** — pressure / used / compressed / swap cards; charts for memory used, swap, compressed and pressure state; top memory processes.
 - **Disk** — capacity bar, available / strict-free / Docker-image cards, free-space and Docker-image charts.
 - **Network** — host download/upload from 64-bit interface counters, rate charts, cumulative per-container network I/O from the Docker stats stream.
-- **Power & Thermal** — thermal state, hottest CPU die (+ sensor source and count), battery, charging watts, adapter watts, Low Power Mode, die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list.
+- **Power & Thermal** — thermal state (`thermalState`, the primary heat signal), typical CPU die temperature (hotter-half mean; hottest single sensor, sensor count and source in the detail line), battery, charging watts, adapter watts, Low Power Mode, die-temperature / thermal-state / charging-power charts, and a **Heat contributors right now** list.
 
 ### Settings
 
@@ -296,7 +296,7 @@ Development hooks (environment variables when launching the app binary):
 - **History is in memory** — quitting resets charts and events; long history arrives with v0.3's optional SQLite log.
 - **Popover-open footprint peaks around 60–66 MB** — menu-bar idle is 22–23 MB (≈ 33 MB after the popover has been opened once, as SwiftUI/AppKit caches stay warm).
 - **Ad-hoc signed.** Built locally it runs fine; a copy downloaded from the internet needs right-click → Open (until v1.0 notarization). "Launch at login" may refuse an app running from `dist/`; install to `/Applications` first.
-- **Thermal thresholds are first-pass values** (80/95 °C fanless, 90/100 °C fanned) calibrated against one M5 Air; expect tuning on other chips.
+- **Die temperature is silicon, not chassis.** The app headlines the typical CPU die temperature (mean of the hotter half of the die sensors) rather than the single hottest diode, and lets macOS `thermalState` lead the "high" signal. Fanless die thresholds are 82 °C elevated / 100 °C high (fanned: 90 / 104 °C), first-pass values calibrated against one M5 Air; expect tuning on other chips.
 - **No disk I/O throughput yet**, and network per-process is intentionally out of scope (would need private APIs).
 - **Only verified on MacBook Air M5 / macOS 27.2.1** so far; M1 probe run pending.
 

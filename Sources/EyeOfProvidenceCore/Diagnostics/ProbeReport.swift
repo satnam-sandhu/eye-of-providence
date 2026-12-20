@@ -151,7 +151,14 @@ public struct ProbeReport: Sendable, Codable {
             thermalParts.append("pressure level \(thermal.pressureLevel.map(String.init) ?? "n/a")")
             if let temp = thermal.temperature {
                 thermalParts.append(
-                    String(format: "%@ %.1f°C hottest (avg %.1f°C, %d sensors)", temp.source, temp.hottestDieC ?? 0, temp.averageCPUDieC ?? 0, temp.sensors.filter { $0.category.isCPU }.count)
+                    String(
+                        format: "%@ %.1f°C typical (hotter-half mean; hottest %.1f°C, avg %.1f°C, %d sensors)",
+                        temp.source,
+                        temp.typicalDieC ?? temp.hottestDieC ?? 0,
+                        temp.hottestDieC ?? 0,
+                        temp.averageCPUDieC ?? 0,
+                        temp.sensors.filter { $0.category.isCPU }.count
+                    )
                 )
                 if let gpu = temp.gpuHottestC {
                     thermalParts.append(String(format: "GPU %.1f°C", gpu))

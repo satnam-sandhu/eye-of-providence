@@ -124,23 +124,27 @@ struct AlertEngineTests {
         #expect(fired?.level == .high)
         #expect(fired?.title == "Your Mac is running hot")
         #expect(fired?.body.contains("Thermal state serious") == true)
-        #expect(fired?.body.contains("hottest sensor 90°C") == true)
+        #expect(fired?.body.contains("CPU die 90°C") == true)
         #expect(fired?.body.contains("for 2 min") == true)
         #expect(fired?.body.contains("Main load: clickhouse (280%)") == true)
     }
 
     @Test("Die-temperature threshold depends on fanless vs fanned profiles")
     func thermalFanlessVsFanned() {
+        // Fanless threshold is 100 °C on the typical CPU die temperature.
         let fanless = AlertEngine()
-        let hotDie = Fixtures.snapshot(thermal: Fixtures.thermal(state: .nominal, die: 96))
-        #expect(step(fanless, at: 0, snapshot: hotDie, isFanless: true) == nil)
-        #expect(step(fanless, at: 120, snapshot: hotDie, isFanless: true)?.rule == .thermalHigh)
+        let warmDie = Fixtures.snapshot(thermal: Fixtures.thermal(state: .nominal, die: 96))
+        #expect(step(fanless, at: 0, snapshot: warmDie, isFanless: true) == nil)
+        #expect(step(fanless, at: 500, snapshot: warmDie, isFanless: true) == nil)
+        let fanlessHot = Fixtures.snapshot(thermal: Fixtures.thermal(state: .nominal, die: 100.2))
+        #expect(step(fanless, at: 501, snapshot: fanlessHot, isFanless: true) == nil)
+        #expect(step(fanless, at: 621, snapshot: fanlessHot, isFanless: true)?.rule == .thermalHigh)
 
-        // 96°C is below the fanned 100°C threshold.
+        // Fanned threshold is 104 °C: 100.5 °C does not fire.
         let fanned = AlertEngine()
-        #expect(step(fanned, at: 0, snapshot: hotDie, isFanless: false) == nil)
-        #expect(step(fanned, at: 500, snapshot: hotDie, isFanless: false) == nil)
-        let hotter = Fixtures.snapshot(thermal: Fixtures.thermal(state: .nominal, die: 100.5))
+        #expect(step(fanned, at: 0, snapshot: fanlessHot, isFanless: false) == nil)
+        #expect(step(fanned, at: 500, snapshot: fanlessHot, isFanless: false) == nil)
+        let hotter = Fixtures.snapshot(thermal: Fixtures.thermal(state: .nominal, die: 104.5))
         #expect(step(fanned, at: 501, snapshot: hotter, isFanless: false) == nil)
         #expect(step(fanned, at: 621, snapshot: hotter, isFanless: false)?.rule == .thermalHigh)
     }
@@ -254,7 +258,7 @@ struct AlertEngineTests {
         #expect(fired?.rule == .chargingWarm)
         #expect(fired?.level == .elevated)
         #expect(fired?.title == "Charging while warm")
-        #expect(fired?.body.contains("hottest sensor 82°C") == true)
+        #expect(fired?.body.contains("CPU die 82°C") == true)
         #expect(fired?.body.contains("for 10 min") == true)
         #expect(fired?.body.contains("Unplugging can reduce heat.") == true)
 

@@ -50,7 +50,7 @@ public final class VerdictBuilder {
         // 1. Thermal high
         if statuses.thermal.level == .high {
             var parts = ["Hot:"]
-            if let die = snapshot.thermal.temperature?.hottestDieC {
+            if let die = snapshot.thermal.temperature?.typicalDieC {
                 parts.append(Formatters.temperature(die))
             } else {
                 parts.append(snapshot.thermal.state.displayName.lowercased())
@@ -72,7 +72,7 @@ public final class VerdictBuilder {
                 return Verdict(text: text, level: .elevated)
             }
             var text: String
-            if let die = snapshot.thermal.temperature?.hottestDieC {
+            if let die = snapshot.thermal.temperature?.typicalDieC {
                 text = "Warm: \(Formatters.temperature(die))"
             } else {
                 text = "Warm: thermal state \(snapshot.thermal.state.displayName.lowercased())"

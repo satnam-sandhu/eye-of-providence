@@ -20,15 +20,15 @@ struct StatusThresholdTests {
         #expect(StatusEngine.memoryLevel(pressure: .critical) == .high)
     }
 
-    @Test("Thermal combines OS state and hottest die sensor (fanless profile)")
+    @Test("Thermal combines OS state and typical CPU die temperature (fanless profile)")
     func thermalFanless() {
         #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: nil) == .normal)
-        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 79.9) == .normal)
-        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 80.0) == .elevated)
-        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 94.9) == .elevated)
-        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 95.0) == .high)
+        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 81.9) == .normal)
+        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 82.0) == .elevated)
+        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 99.9) == .elevated)
+        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 100.0) == .high)
         #expect(StatusEngine.thermalLevel(state: .fair, hottestDieC: nil) == .elevated)
-        #expect(StatusEngine.thermalLevel(state: .fair, hottestDieC: 96.0) == .high)
+        #expect(StatusEngine.thermalLevel(state: .fair, hottestDieC: 100.5) == .high)
         #expect(StatusEngine.thermalLevel(state: .serious, hottestDieC: 60.0) == .high)
         #expect(StatusEngine.thermalLevel(state: .critical, hottestDieC: nil) == .high)
     }
@@ -37,8 +37,8 @@ struct StatusThresholdTests {
     func thermalFanned() {
         #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 88.0, isFanless: false) == .normal)
         #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 90.0, isFanless: false) == .elevated)
-        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 99.9, isFanless: false) == .elevated)
-        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 100.0, isFanless: false) == .high)
+        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 103.9, isFanless: false) == .elevated)
+        #expect(StatusEngine.thermalLevel(state: .nominal, hottestDieC: 104.0, isFanless: false) == .high)
     }
 
     @Test("Disk: normal needs >15 GB and >10% free; <5 GB is high")

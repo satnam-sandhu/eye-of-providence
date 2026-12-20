@@ -135,7 +135,10 @@ struct PopoverRootView: View {
         let status = model.statuses.thermal
         let thermal = snapshot.thermal
         let stateWord = thermal.state.displayName
-        let temp = thermal.temperature?.hottestDieC
+        let reading = thermal.temperature
+        // Headline is the typical die temperature (hotter-half mean of the CPU
+        // die sensors), not the single hottest diode.
+        let temp = reading?.typicalDieC
         let value = temp.map { Formatters.temperature($0) } ?? stateWord
         var detailParts: [String] = []
         if temp != nil { detailParts.append(stateWord) }
@@ -143,7 +146,25 @@ struct PopoverRootView: View {
             detailParts.append("\(heatTier.name) \(String(format: "%.0f%%", heatTier.usagePercent))")
         }
         let detail = detailParts.isEmpty ? thermal.state.displayName : detailParts.joined(separator: " · ")
-        let summaryTemp = temp.map { Formatters.temperature($0) } ?? "unavailable"
+
+        let helpText: String
+        if let reading, temp != nil {
+            let sensorCount = reading.sensors.filter { $0.category.isCPU }.count
+            var parts = [
+                "CPU die temperature: mean of the hotter half of \(sensorCount) die sensors (\(reading.source))",
+            ]
+            if let hottest = reading.hottestDieC {
+                parts.append(String(format: "hottest single sensor %.0f°", hottest))
+            }
+            if let average = reading.averageCPUDieC {
+                parts.append(String(format: "average %.0f°", average))
+            }
+            parts.append("This is on-die silicon temperature, not chassis surface temperature.")
+            helpText = parts.joined(separator: " · ")
+        } else {
+            helpText = "No die-temperature sensor answered on this Mac; showing thermal state."
+        }
+
         return TileCard(
             title: "THERMAL",
             value: value,
@@ -153,9 +174,8 @@ struct PopoverRootView: View {
             sparkline: model.sparklines.thermalC,
             accessibilitySummary: "\(value), state \(stateWord), \(detail)"
         )
-        .help(temp == nil ? "No die-temperature sensor answered on this Mac; showing thermal state." : "Hottest CPU die sensor (\(thermal.temperature?.source ?? "unknown") source)")
-        .accessibilityHint(temp == nil ? "No die-temperature sensor answered" : "")
-        .id(summaryTemp)
+        .help(helpText)
+        .accessibilityHint(temp == nil ? "No die-temperature sensor answered" : helpText)
     }
 
     private func diskTile(_ snapshot: MetricsSnapshot) -> some View {

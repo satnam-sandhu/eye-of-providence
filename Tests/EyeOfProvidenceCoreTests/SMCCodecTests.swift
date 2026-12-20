@@ -74,6 +74,40 @@ struct SMCCodecTests {
         #expect(SMCCodec.classifyHID(name: "NAND CH0 temp") == .other)
     }
 
+    @Test("Typical die temperature is the hotter-half mean of CPU sensors, falling back to hottest")
+    func typicalDieTemperature() {
+        let sensors = [
+            SensorReading(name: "Tp00", category: .cpuPerformance, celsius: 70),
+            SensorReading(name: "Tp01", category: .cpuPerformance, celsius: 90),
+            SensorReading(name: "Tp02", category: .cpuPerformance, celsius: 80),
+            SensorReading(name: "Tp03", category: .cpuPerformance, celsius: 100),
+            SensorReading(name: "Tg00", category: .gpu, celsius: 120), // not a CPU die sensor
+        ]
+        let reading = TemperatureReading(
+            source: "SMC",
+            hottestDieC: 100,
+            averageCPUDieC: 85,
+            gpuHottestC: 120,
+            sensors: sensors
+        )
+        // Hotter half = 100, 90 → mean 95 (GPU sensor ignored, no longer the raw max 100).
+        #expect(reading.typicalDieC == 95)
+
+        // Odd count: top (n+1)/2 = 2 of 3.
+        let odd = TemperatureReading(
+            source: "SMC",
+            hottestDieC: 100,
+            averageCPUDieC: 80,
+            gpuHottestC: nil,
+            sensors: [60, 80, 100].map { SensorReading(name: "Tp", category: .cpuPerformance, celsius: Double($0)) }
+        )
+        #expect(odd.typicalDieC == 90)
+
+        // No per-sensor readings (e.g. fixtures): falls back to hottestDieC.
+        let fixture = TemperatureReading(source: "SMC", hottestDieC: 72, averageCPUDieC: 70, gpuHottestC: nil, sensors: [])
+        #expect(fixture.typicalDieC == 72)
+    }
+
     @Test("CPU categories are recognised as CPU")
     func cpuCategory() {
         #expect(SensorCategory.cpuPerformance.isCPU)

@@ -242,7 +242,7 @@ private struct OverviewSection: View {
         )
 
         let thermal = snapshot.thermal
-        let temp = thermal.temperature?.hottestDieC
+        let temp = thermal.temperature?.typicalDieC
         let thermalValue = temp.map { Formatters.temperature($0) } ?? thermal.state.displayName
         TileCard(
             title: "THERMAL",
@@ -710,15 +710,15 @@ private struct PowerThermalSection: View {
                 StatCard(
                     title: "Thermal state",
                     value: thermal?.state.displayName ?? "—",
-                    detail: thermal?.pressureLevel.map { "system pressure level \($0)" } ?? "macOS thermal state",
+                    detail: "macOS thermalState (primary heat signal)",
                     level: model.statuses.thermal.level
                 )
                 StatCard(
-                    title: "Hottest CPU die",
-                    value: temp?.hottestDieC.map { Formatters.temperature($0) } ?? "—",
+                    title: "CPU die · typical",
+                    value: temp?.typicalDieC.map { Formatters.temperature($0) } ?? "—",
                     detail: temp.flatMap { reading in
-                        reading.hottestDieC.map { hottest in
-                            String(format: "avg %.1f°C · %d sensors · %@", reading.averageCPUDieC ?? hottest, reading.sensors.filter { $0.category.isCPU }.count, reading.source)
+                        reading.typicalDieC.map { typical in
+                            String(format: "hotter-half mean · hottest %.0f° · %d sensors · %@", reading.hottestDieC ?? typical, reading.sensors.filter { $0.category.isCPU }.count, reading.source)
                         }
                     } ?? "No die sensor answered; using thermal state"
                 )
@@ -744,7 +744,7 @@ private struct PowerThermalSection: View {
             LazyVGrid(columns: twoColumns, spacing: 14) {
                 Card {
                     HistoryChart(
-                        title: "CPU die temperature",
+                        title: "CPU die temperature · typical",
                         unit: "°C",
                         points: makeSeriesPoints(model: model, metric: .dieTemp, range: range),
                         color: Color(nsColor: .systemOrange),

@@ -52,12 +52,15 @@ public struct StatusThresholds: Sendable, Equatable {
     public var cpuElevated: Double = 50
     public var cpuHigh: Double = 85
 
-    // Thermal: OS state plus die temperature. Fanless laptops use the stricter
-    // die thresholds; fanned machines get extra headroom.
-    public var thermalElevatedDieFanless: Double = 80
-    public var thermalHighDieFanless: Double = 95
+    // Thermal: OS state plus the typical CPU die temperature (hotter-half mean
+    // of the die sensors). Fanless laptops use stricter die thresholds; fanned
+    // machines get extra headroom. The OS thermalState `serious`/`critical`
+    // remains the primary "high" signal: Apple Silicon routinely sits at
+    // 85–100 °C on the die while macOS still reports `fair`/`nominal`.
+    public var thermalElevatedDieFanless: Double = 82
+    public var thermalHighDieFanless: Double = 100
     public var thermalElevatedDieFanned: Double = 90
-    public var thermalHighDieFanned: Double = 100
+    public var thermalHighDieFanned: Double = 104
 
     // Disk: free capacity thresholds (decimal bytes) and fraction.
     public var diskElevatedFreeBytes: UInt64 = 15_000_000_000
@@ -194,7 +197,7 @@ public final class StatusEngine {
 
         let thermalRaw = Self.thermalLevel(
             state: snapshot.thermal.state,
-            hottestDieC: snapshot.thermal.temperature?.hottestDieC,
+            hottestDieC: snapshot.thermal.temperature?.typicalDieC,
             isFanless: isFanless,
             thresholds: thresholds
         )

@@ -61,7 +61,7 @@ func compactLine(_ snapshot: MetricsSnapshot) -> String {
         Double(snapshot.memory.totalBytes) / 1_073_741_824.0,
         snapshot.memory.pressure.displayName
     )
-    let temp = snapshot.thermal.temperature?.hottestDieC.map { String(format: "%.1f°C", $0) } ?? "—"
+    let temp = snapshot.thermal.temperature?.typicalDieC.map { String(format: "%.1f°C", $0) } ?? "—"
     let selfCPU = snapshot.selfUsage.map { String(format: "self %.2f%% %.1f MB", $0.cpuPercent, Double($0.footprintBytes) / 1_048_576.0) } ?? ""
     return "\(cpu) · \(mem) · \(temp) · \(selfCPU)"
 }
